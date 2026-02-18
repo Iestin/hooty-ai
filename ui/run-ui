@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec ~/orchestrator/.venv/bin/python ~/orchestrator/ui/app.py "$@"

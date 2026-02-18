@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jobs — Orchestrator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0d0d0d;
+    --panel: #141414;
+    --border: #2a2a2a;
+    --accent: #00ff9d;
+    --accent-dim: #00ff9d22;
+    --text: #e8e8e8;
+    --text-dim: #666;
+    --text-mid: #999;
+    --danger: #ff4d4d;
+    --warn: #ffb347;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    height: 56px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .logo { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.08em; }
+  .logo-dot {
+    display: inline-block; width: 8px; height: 8px;
+    background: var(--accent); border-radius: 50%; margin-right: 10px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .nav-links { display: flex; gap: 4px; margin-left: 32px; }
+  .nav-link {
+    font-family: var(--mono); font-size: 12px; color: var(--text-dim);
+    text-decoration: none; padding: 6px 14px; border-radius: 4px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-link:hover { color: var(--text); background: var(--border); }
+  .nav-link.active { color: var(--accent); background: var(--accent-dim); }
+
+  /* ── Content ── */
+  .content {
+    flex: 1; display: flex; flex-direction: column;
+    max-width: 1000px; width: 100%; margin: 0 auto;
+    padding: 24px;
+  }
+
+  .page-title {
+    font-family: var(--mono); font-size: 14px; font-weight: 600;
+    color: var(--text-dim); letter-spacing: 0.08em; text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+
+  /* ── Job list ── */
+  .job-list { display: flex; flex-direction: column; gap: 8px; }
+
+  .job-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px; padding: 16px 20px;
+    cursor: pointer; transition: border-color 0.15s;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .job-card:hover { border-color: var(--text-dim); }
+  .job-card.active { border-color: var(--accent); }
+
+  .job-status-dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+  }
+  .job-status-dot.running { background: var(--accent); animation: pulse 2s ease-in-out infinite; }
+  .job-status-dot.done { background: var(--text-dim); }
+  .job-status-dot.error { background: var(--danger); }
+
+  .job-info { flex: 1; min-width: 0; }
+  .job-project {
+    font-family: var(--mono); font-size: 13px; font-weight: 500;
+    color: var(--text); margin-bottom: 4px;
+  }
+  .job-source {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .job-meta {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    flex-shrink: 0;
+  }
+  .job-badge {
+    font-family: var(--mono); font-size: 10px; font-weight: 600;
+    padding: 2px 8px; border-radius: 3px; letter-spacing: 0.05em;
+  }
+  .job-badge.running { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent); }
+  .job-badge.done { background: #1a1a2e; color: var(--text-mid); border: 1px solid var(--border); }
+  .job-badge.error { background: #2a0000; color: var(--danger); border: 1px solid var(--danger); }
+
+  .job-time {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+  }
+
+  .empty-state {
+    text-align: center; padding: 60px 24px;
+    font-family: var(--mono); font-size: 13px; color: var(--text-dim);
+  }
+  .empty-icon { font-size: 32px; display: block; margin-bottom: 12px; opacity: 0.3; }
+
+  /* ── Detail view ── */
+  .detail-view { display: none; flex-direction: column; flex: 1; }
+  .detail-view.visible { display: flex; }
+
+  .detail-header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 0; margin-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .back-btn {
+    background: none; border: 1px solid var(--border);
+    color: var(--text-mid); font-family: var(--mono); font-size: 12px;
+    padding: 5px 12px; border-radius: 3px; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .back-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .detail-title {
+    font-family: var(--mono); font-size: 13px; color: var(--text);
+    flex: 1;
+  }
+  .detail-actions { display: flex; gap: 6px; }
+
+  .action-btn {
+    background: none; border: 1px solid var(--border);
+    color: var(--text-dim); font-family: var(--mono); font-size: 11px;
+    padding: 4px 10px; border-radius: 3px; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .action-btn:hover { border-color: var(--text-mid); color: var(--text); }
+  .stop-btn {
+    border-color: var(--danger); color: var(--danger);
+  }
+  .stop-btn:hover { opacity: 0.7; }
+
+  .console {
+    flex: 1; overflow-y: auto; padding: 16px 20px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+    color: var(--text-mid); white-space: pre-wrap; word-break: break-word;
+    min-height: 300px;
+  }
+  .console .line-accent  { color: var(--accent); }
+  .console .line-error   { color: var(--danger); }
+  .console .line-warn    { color: var(--warn); }
+  .console .line-divider { color: var(--border); }
+  .console .line-normal  { color: var(--text); }
+  .console .line-dim     { color: var(--text-dim); }
+
+  .verbose-toggle {
+    display: flex; align-items: center; gap: 8px;
+    margin: 8px 0; cursor: pointer;
+  }
+  .verbose-toggle input[type="checkbox"] {
+    appearance: none; width: 16px; height: 16px;
+    border: 1px solid var(--border); border-radius: 3px;
+    background: var(--bg); cursor: pointer; position: relative; flex-shrink: 0;
+  }
+  .verbose-toggle input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+  .verbose-toggle input[type="checkbox"]:checked::after {
+    content: ''; position: absolute; left: 4px; top: 1px;
+    width: 5px; height: 9px; border: 2px solid #000;
+    border-top: none; border-left: none; transform: rotate(45deg);
+  }
+  .verbose-toggle span {
+    font-family: var(--mono); font-size: 12px; color: var(--text-mid);
+  }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #444; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo-dot"></span>
+  <span class="logo">ORCHESTRATOR</span>
+  <nav class="nav-links">
+    <a href="/" class="nav-link">New Job</a>
+    <a href="/jobs" class="nav-link active">Jobs</a>
+  </nav>
+</header>
+
+<div class="content">
+  <!-- List view -->
+  <div id="list-view">
+    <div class="page-title">Jobs</div>
+    <div class="job-list" id="job-list">
+      <div class="empty-state">
+        <span class="empty-icon">⬡</span>
+        Loading jobs...
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail view -->
+  <div class="detail-view" id="detail-view">
+    <div class="detail-header">
+      <button class="back-btn" id="back-btn">← Back</button>
+      <span class="detail-title" id="detail-title"></span>
+      <div class="detail-actions">
+        <button class="action-btn stop-btn" id="detail-stop" style="display:none">Stop</button>
+        <button class="action-btn" id="detail-copy">Copy</button>
+      </div>
+    </div>
+    <label class="verbose-toggle">
+      <input type="checkbox" id="verbose-mode">
+      <span>Verbose (show all output)</span>
+    </label>
+    <div class="console" id="console"></div>
+  </div>
+</div>
+
+<script>
+  let currentJobId = null;
+  let currentReader = null;
+  let refreshInterval = null;
+
+  // ── Time formatting ──
+  function timeAgo(isoString) {
+    const diff = (Date.now() - new Date(isoString).getTime()) / 1000;
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    return Math.floor(diff / 86400) + 'd ago';
+  }
+
+  // ── Colorizer ──
+  function stripAnsi(text) {
+    return text.replace(/\x1b\[[0-9;]*m/g, '').replace(/\[0m/g, '').replace(/\[\d+m/g, '');
+  }
+
+  function colorize(text, container) {
+    const clean = stripAnsi(text);
+    const verbose = document.getElementById('verbose-mode')?.checked;
+    const div = document.createElement('div');
+
+    if (verbose) {
+      div.className = 'line-normal';
+      div.textContent = clean;
+      div.style.whiteSpace = 'pre-wrap';
+      div.style.fontFamily = 'var(--mono)';
+      div.style.fontSize = '11px';
+      div.style.lineHeight = '1.6';
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+      return;
+    }
+
+    if      (clean.includes('ERROR') || clean.includes('✗'))  div.className = 'line-error';
+    else if (clean.includes('✓') || clean.includes('succeeded')) div.className = 'line-accent';
+    else if (clean.includes('WARNING') || clean.includes('timed out')) div.className = 'line-warn';
+    else if (clean.startsWith('─') || clean.includes('STEP'))  div.className = 'line-divider';
+    else if (clean.startsWith('Job:') || clean.includes('→')) div.className = 'line-normal';
+    else if (clean.startsWith('Process exited')) div.className = clean.includes('code 0') ? 'line-accent' : 'line-error';
+    else if (clean.match(/^\s{2,}/))  div.className = 'line-dim';
+    else                               div.className = 'line-normal';
+
+    div.textContent = clean;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  // ── Copy helper ──
+  function copyToClipboard(text, btn) {
+    const orig = btn.textContent;
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    try {
+      document.execCommand('copy');
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = orig, 1500);
+    } catch (err) {
+      btn.textContent = 'Copy failed';
+      setTimeout(() => btn.textContent = orig, 1500);
+    }
+    document.body.removeChild(textarea);
+  }
+
+  // ── Render job list ──
+  function renderJobs(jobs) {
+    const list = document.getElementById('job-list');
+    if (!jobs.length) {
+      list.innerHTML = '<div class="empty-state"><span class="empty-icon">⬡</span>No jobs yet. Start one from the New Job page.</div>';
+      return;
+    }
+
+    list.innerHTML = '';
+    for (const job of jobs) {
+      const card = document.createElement('div');
+      card.className = 'job-card' + (job.id === currentJobId ? ' active' : '');
+      card.dataset.jobId = job.id;
+      card.innerHTML = `
+        <div class="job-status-dot ${job.status}"></div>
+        <div class="job-info">
+          <div class="job-project">${escHtml(job.project || '(unknown)')}</div>
+          <div class="job-source">${escHtml(job.source_summary || '')}</div>
+        </div>
+        <div class="job-meta">
+          <span class="job-badge ${job.status}">${job.status.toUpperCase()}</span>
+          <span class="job-time">${timeAgo(job.started)}</span>
+        </div>
+      `;
+      card.addEventListener('click', () => openJob(job.id));
+      list.appendChild(card);
+    }
+  }
+
+  function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ── Fetch and refresh job list ──
+  async function loadJobs() {
+    try {
+      const resp = await fetch('/api/jobs');
+      const jobs = await resp.json();
+      renderJobs(jobs);
+    } catch (e) {
+      // Silently ignore
+    }
+  }
+
+  // ── Open job detail ──
+  async function openJob(jobId) {
+    // Cancel any existing stream
+    if (currentReader) {
+      try { await currentReader.cancel(); } catch(e) {}
+      currentReader = null;
+    }
+
+    currentJobId = jobId;
+    document.getElementById('list-view').style.display = 'none';
+    document.getElementById('detail-view').classList.add('visible');
+
+    const consoleEl = document.getElementById('console');
+    consoleEl.innerHTML = '';
+
+    // Fetch job info for title
+    try {
+      const resp = await fetch('/api/jobs/' + jobId);
+      const job = await resp.json();
+      document.getElementById('detail-title').textContent =
+        `${job.project || '?'} — ${job.source_summary || ''}`;
+
+      // Show/hide stop button
+      const stopBtn = document.getElementById('detail-stop');
+      stopBtn.style.display = job.status === 'running' ? '' : 'none';
+    } catch(e) {}
+
+    // Stream console output
+    try {
+      const sseResp = await fetch('/api/jobs/' + jobId + '/stream');
+      const reader = sseResp.body.getReader();
+      currentReader = reader;
+      const decoder = new TextDecoder();
+      let buf = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const text = line.slice(6);
+          if (text === '__DONE__') {
+            currentReader = null;
+            document.getElementById('detail-stop').style.display = 'none';
+            return;
+          }
+          colorize(text, consoleEl);
+        }
+      }
+      currentReader = null;
+      document.getElementById('detail-stop').style.display = 'none';
+    } catch(e) {
+      if (e.name !== 'AbortError') {
+        colorize('ERROR: Stream disconnected', consoleEl);
+      }
+      currentReader = null;
+    }
+  }
+
+  // ── Back to list ──
+  document.getElementById('back-btn').addEventListener('click', async () => {
+    if (currentReader) {
+      try { await currentReader.cancel(); } catch(e) {}
+      currentReader = null;
+    }
+    currentJobId = null;
+    document.getElementById('detail-view').classList.remove('visible');
+    document.getElementById('list-view').style.display = '';
+    loadJobs();
+  });
+
+  // ── Stop button ──
+  document.getElementById('detail-stop').addEventListener('click', async () => {
+    if (!currentJobId) return;
+    const btn = document.getElementById('detail-stop');
+    btn.textContent = 'Stopping...';
+    btn.disabled = true;
+    await fetch('/api/jobs/' + currentJobId + '/stop', { method: 'POST' });
+    btn.textContent = 'Stop';
+    btn.disabled = false;
+    btn.style.display = 'none';
+  });
+
+  // ── Copy button ──
+  document.getElementById('detail-copy').addEventListener('click', () => {
+    copyToClipboard(document.getElementById('console').textContent,
+                     document.getElementById('detail-copy'));
+  });
+
+  // ── Init ──
+  loadJobs();
+  refreshInterval = setInterval(() => {
+    // Only refresh list if we're viewing the list (not detail)
+    if (!currentJobId) loadJobs();
+  }, 5000);
+
+  // ── Auto-open job from hash ──
+  if (window.location.hash) {
+    const jobId = window.location.hash.slice(1);
+    if (jobId) {
+      // Small delay to let initial load happen
+      setTimeout(() => openJob(jobId), 300);
+    }
+  }
+</script>
+</body>
+</html>
