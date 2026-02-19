@@ -176,6 +176,52 @@ ssh yourname@mac-mini.local
 
 Replace `yourname` with the macOS username you created during setup. After this you can unplug the monitor — everything else is done over SSH.
 
+**Set up SSH key authentication (recommended)**
+
+Using a key pair is more secure than a password and means you won't be prompted every time you connect.
+
+On your local machine (the one you SSH *from*):
+
+```bash
+# Generate a key pair — name it something recognisable
+ssh-keygen -t ed25519 -C "mac-mini" -f ~/.ssh/mac_mini
+```
+
+This creates `~/.ssh/mac_mini` (private key) and `~/.ssh/mac_mini.pub` (public key). Copy the public key to the Mac Mini:
+
+```bash
+ssh-copy-id -i ~/.ssh/mac_mini.pub yourname@mac-mini.local
+```
+
+Add an entry to `~/.ssh/config` on your local machine so you don't have to type flags each time:
+
+```
+Host mac-mini
+    HostName mac-mini.local
+    User yourname
+    IdentityFile ~/.ssh/mac_mini
+```
+
+Now you can connect with just:
+
+```bash
+ssh mac-mini
+```
+
+Optionally, disable password login on the Mac Mini once key auth is working. Edit `/etc/ssh/sshd_config`:
+
+```
+PasswordAuthentication no
+ChallengeResponseAuthentication no
+```
+
+Then restart SSH:
+
+```bash
+sudo launchctl stop com.openssh.sshd
+sudo launchctl start com.openssh.sshd
+```
+
 **3. Install prerequisites over SSH**
 
 Connect via SSH, then install [Homebrew](https://brew.sh):
