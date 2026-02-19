@@ -93,7 +93,7 @@ Before running the installer, you'll need:
 Run the one-liner and follow the prompts:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Iestin/codeconductor/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install.sh | bash
 ```
 
 **What it installs:**
@@ -151,6 +151,29 @@ tmux new -s cc
 code-conductor
 ```
 
+#### Using your Mac as a sandbox server
+
+The web UI binds to `0.0.0.0:7842`, so it's reachable from other devices on your network — no code change needed.
+
+**1. Start the UI in a persistent tmux session:**
+```bash
+tmux new -s cc
+code-conductor
+```
+
+**2. Find your Mac's local IP:**
+```bash
+ipconfig getifaddr en0
+```
+
+**3. Allow port 7842 through the macOS firewall** (if enabled):
+
+Go to **System Settings → Network → Firewall → Options** and ensure incoming connections aren't blocked for Python, or turn off the firewall on a trusted local network.
+
+**4. Access from other devices:**
+
+Open `http://<mac-ip>:7842` in any browser on the same network.
+
 ---
 
 ### Windows
@@ -172,7 +195,7 @@ Restart when prompted. This installs Ubuntu by default.
 **3. Run the installer inside WSL2:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Iestin/codeconductor/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install.sh | bash
 ```
 
 **Docker tip:** Install [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop/) and enable the WSL2 backend in Settings → Resources → WSL Integration. This is more reliable than running Docker natively inside WSL2.

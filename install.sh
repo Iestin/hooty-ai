@@ -2,7 +2,7 @@
 # install.sh — Code Conductor installer
 #
 # Usage (fresh machine):
-#   curl -fsSL https://raw.githubusercontent.com/Iestin/codeconductor/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install.sh | bash
 #
 # Or from an existing clone:
 #   bash ~/code-conductor/install.sh
@@ -76,7 +76,7 @@ bootstrap "$@"
 
 echo
 echo "  ${BOLD}Code Conductor Installer${RESET}"
-echo "  ${DIM}https://github.com/Iestin/codeconductor${RESET}"
+echo "  ${DIM}https://github.com/Iestin/code-conductor${RESET}"
 echo
 
 # ── Prompt for scope ──────────────────────────────────────────────────────────
@@ -442,5 +442,5 @@ if $DOCKER_GROUP_CHANGED; then
 fi
 
 info "To apply PATH changes in your current shell:  source ~/.bashrc"
-info "Docs:  https://github.com/Iestin/codeconductor"
+info "Docs:  https://github.com/Iestin/code-conductor"
 echo
