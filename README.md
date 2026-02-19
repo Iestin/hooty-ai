@@ -61,13 +61,17 @@ orchestrator.py  ─── reads task from: prompt / .md file / GitHub issue
 
 ## Quickstart
 
+**Linux / WSL2:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Iestin/codeconductor/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install.sh | bash
 ```
 
-> **Linux and WSL2 only.** macOS users: see the [macOS setup](#macos) section below.
+**macOS** (requires [Homebrew](https://brew.sh) and [Docker Desktop](https://www.docker.com/products/docker-desktop/) first):
+```bash
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install-mac.sh | bash
+```
 
-The script installs everything end-to-end. Two steps require you to authenticate interactively in the terminal — it pauses and guides you through each one.
+Both scripts install everything end-to-end and pause twice for interactive authentication (Claude Code and GitHub/GitLab CLI).
 
 ---
 
@@ -116,111 +120,36 @@ Open `http://your-server:7842` in your browser.
 
 ### macOS
 
-No install script yet — run these steps manually.
-
-**1. Install Homebrew tools**
+**Prerequisites:** [Homebrew](https://brew.sh) and [Docker Desktop](https://www.docker.com/products/docker-desktop/) must be installed and Docker must be running before you start.
 
 ```bash
-brew install node tmux git gh
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install-mac.sh | bash
 ```
 
-**2. Configure npm and install Claude Code**
+**What it installs:**
+- CLI tools via Homebrew: `node`, `tmux`, `git`, `gh`, `glab`
+- Claude Code (`@anthropic-ai/claude-code`)
+- Ollama + pulls `deepseek-coder:6.7b`
+- Python venv at `~/code-conductor/.venv` with `httpx` and `flask`
+- `code-conductor` command (symlinked to `~/.local/bin`)
+- `claude-base` Docker image (used for all agent container runs)
+- Optionally: a LaunchAgent so the web UI starts on login
+
+The script pauses twice for interactive authentication (Claude Code and GitHub CLI).
+
+**After install:**
 
 ```bash
-mkdir -p ~/.npm-global
-npm config set prefix ~/.npm-global
-echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-npm install -g @anthropic-ai/claude-code
+source ~/.zshrc   # pick up PATH changes in your current shell
+code-conductor    # start the web UI
 ```
 
-**3. Install Ollama**
-
-Download the [Ollama Mac app](https://ollama.com/download) (recommended — runs as a menu bar app), or via Homebrew:
+Open `http://localhost:7842`. If you skipped the LaunchAgent, run the UI inside tmux so it persists after closing the terminal:
 
 ```bash
-brew install ollama
-brew services start ollama
-```
-
-Then pull the default model:
-
-```bash
-ollama pull deepseek-coder:6.7b
-```
-
-**4. Install Docker**
-
-Download [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/). Open it and let it finish setup before continuing.
-
-**5. Clone and set up Code Conductor**
-
-```bash
-git clone https://github.com/Iestin/code-conductor.git ~/code-conductor
-python3 -m venv ~/code-conductor/.venv
-~/code-conductor/.venv/bin/pip install httpx flask
-```
-
-**6. Make the `code-conductor` command available**
-
-```bash
-mkdir -p ~/.local/bin
-ln -sf ~/code-conductor/code-conductor ~/.local/bin/code-conductor
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-echo 'alias orch="~/code-conductor/.venv/bin/python ~/code-conductor/orchestrator.py"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-**7. Build the Claude base Docker image**
-
-```bash
-mkdir -p ~/docker/claude-base
-cat > ~/docker/claude-base/Dockerfile << 'EOF'
-FROM node:20-bookworm
-
-RUN apt-get update && apt-get install -y \
-    git curl wget vim tmux python3 python3-pip build-essential jq gh \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN npm install -g @anthropic-ai/claude-code
-RUN mkdir /workspace
-WORKDIR /workspace
-CMD ["bash"]
-EOF
-
-docker build -t claude-base ~/docker/claude-base/
-```
-
-**8. Set up credentials**
-
-```bash
-mkdir -p ~/.claude-personal ~/.config/gh-personal
-```
-
-Authenticate Claude Code for your personal account:
-
-```bash
-CLAUDE_CONFIG_DIR=~/.claude-personal claude
-# Sign in, then /quit
-```
-
-Authenticate GitHub inside a container:
-
-```bash
-docker run -it --rm \
-    -v ~/.claude-personal:/root/.claude \
-    -v ~/.config/gh-personal:/root/.config/gh \
-    claude-base bash
-# Inside: gh auth login → GitHub.com, HTTPS, paste token
-```
-
-**9. Start the web UI**
-
-```bash
+tmux new -s cc
 code-conductor
 ```
-
-Open `http://localhost:7842`. macOS has no systemd — keep the terminal open, or run inside a tmux session (`tmux new -s cc` → `code-conductor`) so it persists.
 
 ---
 
