@@ -403,6 +403,26 @@ def api_job(job_id):
         update_job_status(job_id, "error")
     return jsonify(job)
 
+@app.route("/api/jobs/<job_id>", methods=["DELETE"])
+def api_job_delete(job_id):
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+    if job.get("status") == "running":
+        return jsonify({"error": "Cannot remove a running job"}), 400
+    meta_path = os.path.join(RUNS_DIR, f"{job_id}.json")
+    log_path = job.get("log", "")
+    try:
+        os.remove(meta_path)
+    except FileNotFoundError:
+        pass
+    if log_path:
+        try:
+            os.remove(log_path)
+        except FileNotFoundError:
+            pass
+    return jsonify({"ok": True})
+
 @app.route("/api/jobs/<job_id>/stream")
 def api_job_stream(job_id):
     job = get_job(job_id)

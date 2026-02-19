@@ -160,6 +160,24 @@
     border-color: var(--danger); color: var(--danger);
   }
   .stop-btn:hover { opacity: 0.7; }
+  .remove-btn {
+    border-color: transparent; color: var(--text-dim);
+  }
+  .remove-btn:hover { border-color: var(--danger); color: var(--danger); }
+
+  /* Remove button on list cards */
+  .job-remove {
+    background: none; border: none; cursor: pointer;
+    color: var(--text-dim); font-size: 14px; line-height: 1;
+    padding: 4px 6px; border-radius: 3px; flex-shrink: 0;
+    transition: color 0.15s;
+    opacity: 0;
+  }
+  .job-card:hover .job-remove { opacity: 1; }
+  .job-remove:hover { color: var(--danger); }
+
+  @keyframes fadeOut { to { opacity: 0; transform: translateX(12px); } }
+  .job-card.removing { animation: fadeOut 0.2s ease forwards; pointer-events: none; }
 
   .console {
     flex: 1; overflow-y: auto; padding: 16px 20px;
@@ -231,6 +249,7 @@
       <span class="detail-title" id="detail-title"></span>
       <div class="detail-actions">
         <button class="action-btn stop-btn" id="detail-stop" style="display:none">Stop</button>
+        <button class="action-btn remove-btn" id="detail-remove" style="display:none">Remove</button>
         <button class="action-btn" id="detail-copy">Copy</button>
       </div>
     </div>
@@ -325,6 +344,8 @@
       const card = document.createElement('div');
       card.className = 'job-card' + (job.id === currentJobId ? ' active' : '');
       card.dataset.jobId = job.id;
+
+      const removable = job.status !== 'running';
       card.innerHTML = `
         <div class="job-status-dot ${job.status}"></div>
         <div class="job-info">
@@ -335,8 +356,18 @@
           <span class="job-badge ${job.status}">${job.status.toUpperCase()}</span>
           <span class="job-time">${timeAgo(job.started)}</span>
         </div>
+        ${removable ? '<button class="job-remove" title="Remove">✕</button>' : ''}
       `;
+
       card.addEventListener('click', () => openJob(job.id));
+
+      if (removable) {
+        card.querySelector('.job-remove').addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await removeJob(job.id, card);
+        });
+      }
+
       list.appendChild(card);
     }
   }
@@ -380,9 +411,11 @@
       document.getElementById('detail-title').textContent =
         `${job.project || '?'} — ${job.source_summary || ''}`;
 
-      // Show/hide stop button
+      // Show/hide stop and remove buttons
       const stopBtn = document.getElementById('detail-stop');
+      const removeBtn = document.getElementById('detail-remove');
       stopBtn.style.display = job.status === 'running' ? '' : 'none';
+      removeBtn.style.display = job.status !== 'running' ? '' : 'none';
     } catch(e) {}
 
     // Stream console output
@@ -442,6 +475,30 @@
     btn.textContent = 'Stop';
     btn.disabled = false;
     btn.style.display = 'none';
+  });
+
+  // ── Remove job ──
+  async function removeJob(jobId, cardEl) {
+    const resp = await fetch('/api/jobs/' + jobId, { method: 'DELETE' });
+    if (!resp.ok) return;
+    if (cardEl) {
+      cardEl.classList.add('removing');
+      setTimeout(() => cardEl.remove(), 200);
+    } else {
+      if (currentReader) {
+        try { await currentReader.cancel(); } catch(e) {}
+        currentReader = null;
+      }
+      currentJobId = null;
+      document.getElementById('detail-view').classList.remove('visible');
+      document.getElementById('list-view').style.display = '';
+      loadJobs();
+    }
+  }
+
+  document.getElementById('detail-remove').addEventListener('click', async () => {
+    if (!currentJobId) return;
+    await removeJob(currentJobId, null);
   });
 
   // ── Copy button ──
