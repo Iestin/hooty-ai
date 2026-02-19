@@ -11,7 +11,7 @@ set -euo pipefail
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-REPO_URL="https://github.com/Iestin/codeconductor.git"
+REPO_URL="https://github.com/Iestin/code-conductor.git"
 INSTALL_DIR="$HOME/code-conductor"
 VENV="$INSTALL_DIR/.venv"
 BIN_DIR="$HOME/.local/bin"

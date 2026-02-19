@@ -156,7 +156,7 @@ Download [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop
 **5. Clone and set up Code Conductor**
 
 ```bash
-git clone https://github.com/Iestin/codeconductor.git ~/code-conductor
+git clone https://github.com/Iestin/code-conductor.git ~/code-conductor
 python3 -m venv ~/code-conductor/.venv
 ~/code-conductor/.venv/bin/pip install httpx flask
 ```
