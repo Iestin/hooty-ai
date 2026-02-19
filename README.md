@@ -151,6 +151,52 @@ tmux new -s cc
 code-conductor
 ```
 
+#### Mac Mini headless server setup
+
+A Mac Mini makes an excellent always-on Code Conductor server. Here's how to set one up from scratch without an Apple account.
+
+**1. Initial macOS setup — skip Apple ID**
+
+During first boot, the setup wizard will prompt you to sign in with an Apple ID. Click **"Sign In Later"** (or **"Set Up Without Apple ID"**) to create a plain local account instead. The machine runs fine without one — you just won't have App Store or iCloud, which aren't needed here.
+
+If the machine is already set up with an Apple ID and you want to remove it:
+
+**System Settings → [your name] → Sign Out**
+
+Choose to keep a local copy of your data when prompted.
+
+**2. Enable SSH so you can manage it without a monitor**
+
+Go to **System Settings → General → Sharing** and turn on **Remote Login**. This starts the SSH server.
+
+From any other machine on your network:
+```bash
+ssh yourname@mac-mini.local
+```
+
+Replace `yourname` with the macOS username you created during setup. After this you can unplug the monitor — everything else is done over SSH.
+
+**3. Install prerequisites over SSH**
+
+Connect via SSH, then install [Homebrew](https://brew.sh):
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) — this still requires a one-time GUI interaction. Either keep a monitor connected for this step, or use Screen Sharing (enable it in **System Settings → General → Sharing → Screen Sharing**) to complete it remotely.
+
+Once Docker Desktop has been opened at least once and set to start on login, you can manage everything else headlessly over SSH.
+
+**4. Run the Code Conductor installer**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install-mac.sh | bash
+```
+
+When the installer pauses for authentication, complete the steps in the same SSH session.
+
+---
+
 #### Using your Mac as a sandbox server
 
 The web UI binds to `0.0.0.0:7842`, so it's reachable from other devices on your network — no code change needed.
