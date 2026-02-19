@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Orchestrator Web UI
+Code Conductor Web UI
 """
 
 import subprocess
@@ -18,9 +18,9 @@ from flask import Flask, render_template, request, Response, stream_with_context
 
 app = Flask(__name__)
 
-ORCHESTRATOR_PATH = os.path.expanduser("~/orchestrator/orchestrator.py")
+CONDUCTOR_PATH = os.path.expanduser("~/code-conductor/orchestrator.py")
 PROJECTS_BASE = os.path.expanduser("~/projects")
-RUNS_DIR = os.path.expanduser("~/orchestrator/runs")
+RUNS_DIR = os.path.expanduser("~/code-conductor/runs")
 
 MODELS = [
     "deepseek-coder:6.7b",
@@ -276,7 +276,7 @@ def run():
 
     project_dir = os.path.join(PROJECTS_BASE, account, project)
 
-    cmd = [os.path.expanduser("~/orchestrator/.venv/bin/python"), ORCHESTRATOR_PATH,
+    cmd = [os.path.expanduser("~/code-conductor/.venv/bin/python"), CONDUCTOR_PATH,
            "--source", source, "--project-dir", project_dir,
            "--account", account, "--agents", agents]
 
@@ -309,7 +309,7 @@ def run():
             "status": "running",
         }, f)
 
-    # Build shell command: run orchestrator, capture exit code, write sentinel
+    # Build shell command: run code-conductor, capture exit code, write sentinel
     shell_cmd = f'{cmd_str} 2>&1 | tee {shlex.quote(log_path)}; echo "__ORCH_DONE__:${{PIPESTATUS[0]}}" >> {shlex.quote(log_path)}'
 
     # Launch in tmux (detached)
@@ -420,8 +420,8 @@ def create():
                 yield sse(line)
 
         # Configure git user (required for commit)
-        subprocess.run(["git", "config", "user.name", "AI Orchestrator"], cwd=project_dir)
-        subprocess.run(["git", "config", "user.email", "orchestrator@ai-server.local"], cwd=project_dir)
+        subprocess.run(["git", "config", "user.name", "CodeConductor"], cwd=project_dir)
+        subprocess.run(["git", "config", "user.email", "code-conductor@ai-server.local"], cwd=project_dir)
 
         # Create README + initial commit
         with open(os.path.join(project_dir, "README.md"), "w") as f:

@@ -43,7 +43,7 @@ try:
     import httpx
 except ImportError:
     print("ERROR: httpx is required.")
-    print("  Run: ~/orchestrator/.venv/bin/pip install httpx")
+    print("  Run: ~/code-conductor/.venv/bin/pip install httpx")
     sys.exit(1)
 
 # ── Constants ────────────────────────────────────────────────────────

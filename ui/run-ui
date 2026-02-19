@@ -1,2 +1,2 @@
-#!/usr/bin/env bash
-exec ~/orchestrator/.venv/bin/python ~/orchestrator/ui/app.py "$@"
+#\!/usr/bin/env bash
+exec ~/code-conductor/.venv/bin/python ~/code-conductor/ui/app.py "$@"
