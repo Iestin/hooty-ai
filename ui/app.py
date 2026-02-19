@@ -28,19 +28,38 @@ MODELS = [
     "codellama:7b",
 ]
 
-# ─── Helpers ──────────────────────────────────────────────────────────────────
+# ─── Account / platform helpers ───────────────────────────────────────────────
 
-def get_projects():
-    projects = {"personal": [], "work": []}
-    for account in ["personal", "work"]:
+def get_accounts() -> list[str]:
+    """Discover accounts by scanning ~/projects/ subdirectories."""
+    if not os.path.isdir(PROJECTS_BASE):
+        return ["personal"]
+    accounts = sorted(
+        d for d in os.listdir(PROJECTS_BASE)
+        if os.path.isdir(os.path.join(PROJECTS_BASE, d))
+    )
+    return accounts or ["personal"]
+
+def detect_platform(account: str) -> str:
+    """Return 'github', 'gitlab', or 'bitbucket' by inspecting credential dirs."""
+    home = os.path.expanduser("~")
+    if os.path.exists(os.path.join(home, ".config", f"gh-{account}", "hosts.yml")):
+        return "github"
+    if os.path.exists(os.path.join(home, ".config", f"glab-{account}", "config.yml")):
+        return "gitlab"
+    return "bitbucket"
+
+def get_projects() -> dict[str, list[str]]:
+    projects = {}
+    for account in get_accounts():
         path = os.path.join(PROJECTS_BASE, account)
-        if os.path.isdir(path):
-            for name in sorted(os.listdir(path)):
-                if os.path.isdir(os.path.join(path, name)):
-                    projects[account].append(name)
+        projects[account] = sorted(
+            d for d in os.listdir(path)
+            if os.path.isdir(os.path.join(path, d))
+        ) if os.path.isdir(path) else []
     return projects
 
-def parse_git_credentials(account):
+def parse_git_credentials(account: str) -> tuple[str | None, str | None]:
     creds_path = os.path.expanduser(f"~/.config/gh-{account}/.git-credentials")
     if not os.path.exists(creds_path):
         return None, None
@@ -51,15 +70,24 @@ def parse_git_credentials(account):
         return m.group(1), m.group(2)
     return None, None
 
-def get_github_repos():
+def _read_gitlab_token(account: str) -> str | None:
+    config_path = os.path.expanduser(f"~/.config/glab-{account}/config.yml")
+    if os.path.exists(config_path):
+        with open(config_path) as f:
+            for line in f:
+                if "token:" in line:
+                    return line.split("token:", 1)[1].strip().strip('"').strip("'")
+    return os.environ.get("GITLAB_TOKEN")
+
+def get_github_repos(account: str) -> list[str]:
+    gh_creds = os.path.expanduser(f"~/.config/gh-{account}")
     try:
         result = subprocess.run(
             [
                 "docker", "run", "--rm",
-                "-v", os.path.expanduser("~/.config/gh-personal") + ":/root/.config/gh:ro",
+                "-v", f"{gh_creds}:/root/.config/gh:ro",
                 "claude-base",
-                "gh", "repo", "list", "--json", "nameWithOwner",
-                "--limit", "100"
+                "gh", "repo", "list", "--json", "nameWithOwner", "--limit", "100"
             ],
             capture_output=True, text=True, timeout=30
         )
@@ -69,8 +97,28 @@ def get_github_repos():
         pass
     return []
 
-def get_bitbucket_repos():
-    username, password = parse_git_credentials("work")
+def get_gitlab_repos(account: str) -> list[str]:
+    token = _read_gitlab_token(account)
+    if not token:
+        return []
+    repos = []
+    page = 1
+    while True:
+        url = f"https://gitlab.com/api/v4/projects?membership=true&per_page=100&page={page}"
+        try:
+            req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": token})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read())
+            if not data:
+                break
+            repos.extend(p["path_with_namespace"] for p in data)
+            page += 1
+        except Exception:
+            break
+    return sorted(repos)
+
+def get_bitbucket_repos(account: str) -> list[str]:
+    username, password = parse_git_credentials(account)
     if not username or not password:
         return []
     token = base64.b64encode(f"{username}:{password}".encode()).decode()
@@ -217,17 +265,35 @@ def index():
 def jobs_page():
     return render_template("jobs.html")
 
+@app.route("/api/accounts")
+def api_accounts():
+    return jsonify([
+        {"name": a, "platform": detect_platform(a)}
+        for a in get_accounts()
+    ])
+
 @app.route("/api/projects/<account>")
 def api_projects(account):
     return jsonify(get_projects().get(account, []))
 
+@app.route("/api/repos/<account>")
+def api_repos(account):
+    platform = detect_platform(account)
+    if platform == "github":
+        return jsonify(get_github_repos(account))
+    elif platform == "gitlab":
+        return jsonify(get_gitlab_repos(account))
+    else:
+        return jsonify(get_bitbucket_repos(account))
+
+# Legacy aliases kept for backwards compatibility
 @app.route("/api/github-repos")
 def api_github_repos():
-    return jsonify(get_github_repos())
+    return jsonify(get_github_repos("personal"))
 
 @app.route("/api/bitbucket-repos")
 def api_bitbucket_repos():
-    return jsonify(get_bitbucket_repos())
+    return jsonify(get_bitbucket_repos("work"))
 
 @app.route("/run", methods=["POST"])
 def run():
@@ -431,38 +497,77 @@ def create():
                 if not line.startswith("EXIT:"):
                     yield sse(line)
 
-        # Create GitHub repo (private) and set remote
-        yield sse(f"Creating GitHub repo '{name}' (private)...")
-        user_result = subprocess.run(
-            ["docker", "run", "--rm",
-             "-v", f"{gh_creds}:/root/.config/gh:ro",
-             "claude-base", "gh", "api", "user", "--jq", ".login"],
-            capture_output=True, text=True
-        )
-        gh_user = user_result.stdout.strip()
+        # Create remote repo and push
+        platform = detect_platform(account)
+        gh_creds = os.path.expanduser(f"~/.config/gh-{account}")
+        glab_creds = os.path.expanduser(f"~/.config/glab-{account}")
 
-        create_cmd = [
-            "docker", "run", "--rm",
-            "-v", f"{gh_creds}:/root/.config/gh:ro",
-            "claude-base",
-            "gh", "repo", "create", name, "--private", "--confirm"
-        ]
-        for line in stream_proc(create_cmd):
-            if line.startswith("EXIT:"):
-                if exit_code(line) != "0":
-                    yield sse("WARNING: gh repo create failed — repo may already exist or gh auth needed")
-            else:
-                yield sse(line)
+        if platform == "github":
+            yield sse(f"Creating GitHub repo '{name}' (private)...")
+            user_result = subprocess.run(
+                ["docker", "run", "--rm",
+                 "-v", f"{gh_creds}:/root/.config/gh:ro",
+                 "claude-base", "gh", "api", "user", "--jq", ".login"],
+                capture_output=True, text=True
+            )
+            gh_user = user_result.stdout.strip()
+            create_cmd = [
+                "docker", "run", "--rm",
+                "-v", f"{gh_creds}:/root/.config/gh:ro",
+                "claude-base",
+                "gh", "repo", "create", name, "--private", "--confirm"
+            ]
+            for line in stream_proc(create_cmd):
+                if line.startswith("EXIT:"):
+                    if exit_code(line) != "0":
+                        yield sse("WARNING: gh repo create failed — repo may already exist or gh auth needed")
+                else:
+                    yield sse(line)
+            if gh_user:
+                remote_url = f"https://github.com/{gh_user}/{name}.git"
+                for line in stream_proc(["git", "remote", "add", "origin", remote_url], cwd=project_dir):
+                    if not line.startswith("EXIT:"):
+                        yield sse(line)
+                for line in stream_proc(["git", "push", "-u", "origin", "main"], cwd=project_dir):
+                    if not line.startswith("EXIT:"):
+                        yield sse(line)
+                yield sse(f"✓ Remote: {remote_url}")
 
-        if gh_user:
-            remote_url = f"https://github.com/{gh_user}/{name}.git"
-            for line in stream_proc(["git", "remote", "add", "origin", remote_url], cwd=project_dir):
-                if not line.startswith("EXIT:"):
+        elif platform == "gitlab":
+            yield sse(f"Creating GitLab repo '{name}' (private)...")
+            user_result = subprocess.run(
+                ["docker", "run", "--rm",
+                 "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
+                 "claude-base", "glab", "api", "user", "--field", "login"],
+                capture_output=True, text=True
+            )
+            glab_user = user_result.stdout.strip()
+            create_cmd = [
+                "docker", "run", "--rm",
+                "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
+                "claude-base",
+                "glab", "repo", "create", name, "--private"
+            ]
+            for line in stream_proc(create_cmd):
+                if line.startswith("EXIT:"):
+                    if exit_code(line) != "0":
+                        yield sse("WARNING: glab repo create failed — repo may already exist or glab auth needed")
+                else:
                     yield sse(line)
-            for line in stream_proc(["git", "push", "-u", "origin", "main"], cwd=project_dir):
-                if not line.startswith("EXIT:"):
-                    yield sse(line)
-            yield sse(f"✓ Remote: {remote_url}")
+            if glab_user:
+                remote_url = f"https://gitlab.com/{glab_user}/{name}.git"
+                for line in stream_proc(["git", "remote", "add", "origin", remote_url], cwd=project_dir):
+                    if not line.startswith("EXIT:"):
+                        yield sse(line)
+                for line in stream_proc(["git", "push", "-u", "origin", "main"], cwd=project_dir):
+                    if not line.startswith("EXIT:"):
+                        yield sse(line)
+                yield sse(f"✓ Remote: {remote_url}")
+
+        else:  # bitbucket
+            yield sse("ℹ Bitbucket repo creation not automated — create the repo manually and add the remote:")
+            yield sse(f"  git remote add origin https://bitbucket.org/YOUR_ORG/{name}.git")
+            yield sse(f"  git push -u origin main")
 
         yield sse("─" * 60)
         yield sse(f"✓ Done — project ready at {project_dir}")
@@ -495,8 +600,11 @@ def clone():
             yield sse("__DONE__")
             return
 
-        if account == "personal":
-            gh_creds = os.path.expanduser("~/.config/gh-personal")
+        platform = detect_platform(account)
+        scrub = None
+
+        if platform == "github":
+            gh_creds = os.path.expanduser(f"~/.config/gh-{account}")
             projects_dir = os.path.join(PROJECTS_BASE, account)
             cmd = [
                 "docker", "run", "--rm",
@@ -505,9 +613,18 @@ def clone():
                 "claude-base",
                 "gh", "repo", "clone", repo, f"/workspace/{name}"
             ]
-            scrub = None
-        else:
-            username, password = parse_git_credentials("work")
+        elif platform == "gitlab":
+            glab_creds = os.path.expanduser(f"~/.config/glab-{account}")
+            projects_dir = os.path.join(PROJECTS_BASE, account)
+            cmd = [
+                "docker", "run", "--rm",
+                "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
+                "-v", f"{projects_dir}:/workspace",
+                "claude-base",
+                "glab", "repo", "clone", repo, f"/workspace/{name}"
+            ]
+        else:  # bitbucket
+            username, password = parse_git_credentials(account)
             if not username or not password:
                 yield sse("ERROR: Could not read Bitbucket credentials")
                 yield sse("__DONE__"); return

@@ -20,7 +20,7 @@ Options:
                     If --project-dir already contains a cloned repo, this is ignored.
     --agents        Max parallel Ollama agents (default: 2, increase on Mac Mini)
     --model         Ollama model to use (default: deepseek-coder:6.7b)
-    --account       Claude account to use: personal or work (default: personal)
+    --account       Account name (default: personal); must match ~/.claude-<name> credentials
     --dry-run       Plan and show subtasks without executing agents or committing
     --no-pr         Skip PR creation (commit only)
 """
@@ -106,9 +106,10 @@ class TaskSource:
 
 def ensure_repo_cloned(project_dir: Path, repo: Optional[str], account: str) -> None:
     """
-    Clone the GitHub repo into project_dir if it isn't already a git repo.
+    Clone the repo into project_dir if it isn't already a git repo.
     repo format: "owner/repo-name"
     Does nothing if project_dir already contains a .git directory.
+    Platform-aware: uses gh (GitHub), glab (GitLab), or git (Bitbucket).
     """
     git_dir = project_dir / ".git"
 
@@ -129,13 +130,19 @@ def ensure_repo_cloned(project_dir: Path, repo: Optional[str], account: str) -> 
         sys.exit(1)
 
     env = _build_env(account)
+    platform = detect_platform(account)
     project_dir.parent.mkdir(parents=True, exist_ok=True)
 
     log(f"  Cloning {repo} → {project_dir} ...", BLUE)
-    result = subprocess.run(
-        ["gh", "repo", "clone", repo, str(project_dir)],
-        capture_output=True, text=True, env=env
-    )
+
+    if platform == "github":
+        cmd = ["gh", "repo", "clone", repo, str(project_dir)]
+    elif platform == "gitlab":
+        cmd = ["glab", "repo", "clone", repo, str(project_dir)]
+    else:  # bitbucket — rely on git credential store configured on host
+        cmd = ["git", "clone", f"https://bitbucket.org/{repo}.git", str(project_dir)]
+
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if result.returncode != 0:
         log(f"ERROR: Failed to clone {repo}", RED)
         log(result.stderr, YELLOW)
@@ -191,77 +198,90 @@ def resolve_task_source(source_arg: str, project_dir: Path) -> TaskSource:
     sys.exit(1)
 
 
+def _normalize_issue(raw: dict, platform: str) -> dict:
+    """Normalize issue JSON from gh or glab into a common schema."""
+    if platform == "gitlab":
+        return {
+            "number": raw.get("iid", raw.get("number")),
+            "title":  raw.get("title", ""),
+            "body":   raw.get("description", ""),
+            "url":    raw.get("web_url", raw.get("url", "")),
+        }
+    return {
+        "number": raw.get("number"),
+        "title":  raw.get("title", ""),
+        "body":   raw.get("body", "") or "",
+        "url":    raw.get("url", ""),
+    }
+
+
+def _mark_issue_in_progress(account: str, project_dir: Path, number: int) -> None:
+    """Add in-progress label and comment to an issue (GitHub or GitLab)."""
+    platform = detect_platform(account)
+    msg = "🤖 Code Conductor picked up this issue. Work in progress."
+
+    if platform == "github":
+        _docker_run(account, project_dir,
+            "gh label create in-progress --description 'Work in progress' --color FBCA04 2>/dev/null || true")
+        _docker_run(account, project_dir,
+            f"gh issue edit {number} --add-label in-progress")
+        _docker_run(account, project_dir,
+            f"gh issue comment {number} --body {shlex.quote(msg)}")
+    elif platform == "gitlab":
+        _docker_run(account, project_dir,
+            "glab label create in-progress --description 'Work in progress' --color FBCA04 2>/dev/null || true")
+        _docker_run(account, project_dir,
+            f"glab issue update {number} --label in-progress")
+        _docker_run(account, project_dir,
+            f"glab issue note create {number} --message {shlex.quote(msg)}")
+    # Bitbucket: no issue CLI support — skip silently
+
+
 def resolve_github_task(project_dir: Path, account: str, repo: Optional[str] = None) -> TaskSource:
     """
-    Fetch the next open GitHub issue and mark it in progress.
-    Requires gh CLI authenticated and a cloned repo in project_dir.
+    Fetch the next open issue and mark it in progress.
+    Platform-aware: works with GitHub (gh) and GitLab (glab).
+    Requires credentials configured and a cloned repo in project_dir.
     """
-    log("Fetching next GitHub issue...", BLUE)
+    platform = detect_platform(account)
 
-    gh_creds = Path.home() / f".config/gh-{account}"
+    if platform == "bitbucket":
+        log("ERROR: Bitbucket issue tracking is not supported via CLI.", RED)
+        log("  Use --source prompt:\"...\" or --source file:path instead.", YELLOW)
+        sys.exit(1)
 
-    result = subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh issue list --state open --limit 1 --json number,title,body,url --jq '.[0]'"],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        log("ERROR: Could not fetch GitHub issues.", RED)
+    log(f"Fetching next {platform.capitalize()} issue...", BLUE)
+
+    if platform == "github":
+        fetch_cmd = "gh issue list --state open --limit 1 --json number,title,body,url --jq '.[0]'"
+    else:  # gitlab
+        # glab outputs a JSON array; we grab the first element via python
+        fetch_cmd = ("glab issue list --state opened --per-page 1 --output json "
+                     "| python3 -c \"import json,sys; d=json.load(sys.stdin); print(json.dumps(d[0] if d else {}))\"")
+
+    result = _docker_run(account, project_dir, fetch_cmd)
+    if result.returncode != 0 or not result.stdout.strip() or result.stdout.strip() in ("{}", "null"):
+        log(f"ERROR: Could not fetch {platform.capitalize()} issues.", RED)
         log(result.stderr, YELLOW)
         sys.exit(1)
 
     try:
-        issue = json.loads(result.stdout.strip())
-    except json.JSONDecodeError:
-        log("ERROR: Could not parse GitHub issue response.", RED)
+        raw = json.loads(result.stdout.strip())
+        issue = _normalize_issue(raw, platform)
+    except (json.JSONDecodeError, KeyError):
+        log("ERROR: Could not parse issue response.", RED)
         sys.exit(1)
 
     number = issue["number"]
     title  = issue["title"]
-    body   = issue.get("body") or ""
+    body   = issue["body"]
     url    = issue["url"]
 
     description = f"# {title}\n\n{body}".strip()
     log(f"Picked up issue #{number}: {title}", GREEN)
     log(f"  {url}", BLUE)
 
-    # Ensure the "in-progress" label exists (create if missing, ignore errors)
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh label create in-progress --description 'Work in progress' --color FBCA04 2>/dev/null || true"],
-        capture_output=True
-    )
-
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue edit {number} --add-label in-progress"],
-        capture_output=True
-    )
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue comment {number} --body '🤖 Orchestrator picked up this issue. Work in progress.'"],
-        capture_output=True
-    )
+    _mark_issue_in_progress(account, project_dir, number)
 
     return TaskSource(
         kind="github",
@@ -271,15 +291,128 @@ def resolve_github_task(project_dir: Path, account: str, repo: Optional[str] = N
     )
 
 
+def _normalize_title(title: str) -> str:
+    """Normalize a title for fuzzy duplicate detection."""
+    import string
+    s = title.lower().translate(str.maketrans('', '', string.punctuation))
+    return ' '.join(s.split())
+
+
+def _create_or_update_issues(
+    issues: list[dict],
+    account: str,
+    project_dir: Path,
+    label: str,
+) -> list[int]:
+    """
+    Create (or update if duplicate) a list of issues on GitHub or GitLab.
+    Returns the list of issue numbers in the order processed.
+    Platform-aware: uses gh (GitHub) or glab (GitLab).
+    """
+    platform = detect_platform(account)
+
+    # Ensure the tracking label exists
+    if platform == "github":
+        _docker_run(account, project_dir,
+            f"gh label create {shlex.quote(label)} --description 'Created by Code Conductor' --color 0366d6 2>/dev/null || true")
+        list_cmd = f"gh issue list --label {shlex.quote(label)} --state all --json number,title,state"
+    elif platform == "gitlab":
+        _docker_run(account, project_dir,
+            f"glab label create {shlex.quote(label)} --description 'Created by Code Conductor' --color 0366d6 2>/dev/null || true")
+        list_cmd = (f"glab issue list --label {shlex.quote(label)} --output json "
+                    "| python3 -c \"import json,sys; d=json.load(sys.stdin); "
+                    "print(json.dumps([{'number': i.get('iid'), 'title': i.get('title'), 'state': i.get('state','opened')} for i in d]))\"")
+    else:
+        log("  ℹ Bitbucket issue management is not supported — skipping issue creation.", YELLOW)
+        return []
+
+    # Fetch existing issues to avoid duplicates
+    existing_result = _docker_run(account, project_dir, list_cmd)
+    existing_issues: dict[str, dict] = {}
+    existing_normalized: dict[str, str] = {}
+    if existing_result.returncode == 0 and existing_result.stdout.strip():
+        try:
+            for ex in json.loads(existing_result.stdout.strip()):
+                t = ex.get("title", "")
+                existing_issues[t] = {"number": ex["number"], "state": ex.get("state", "")}
+                existing_normalized[_normalize_title(t)] = t
+        except (json.JSONDecodeError, KeyError):
+            pass
+
+    created_numbers: list[int] = []
+
+    for i, issue in enumerate(issues, 1):
+        title = issue.get("title", f"Task {i}")
+        body  = issue.get("body", issue.get("description", ""))
+        norm  = _normalize_title(title)
+
+        matched = existing_issues.get(title) or existing_issues.get(existing_normalized.get(norm, ""))
+
+        if matched:
+            n = matched["number"]
+            if platform == "github":
+                r = _docker_run(account, project_dir,
+                    f"gh issue edit {n} --body {shlex.quote(body)}")
+            else:
+                r = _docker_run(account, project_dir,
+                    f"glab issue update {n} --description {shlex.quote(body)}")
+            if r.returncode == 0:
+                created_numbers.append(n)
+                log(f"  ✓ Updated issue #{n}: {title}", GREEN)
+            else:
+                log(f"  ✗ Failed to update issue #{n}: {title}", RED)
+        else:
+            if platform == "github":
+                r = _docker_run(account, project_dir,
+                    f"gh issue create --title {shlex.quote(title)} --body {shlex.quote(body)} --label {shlex.quote(label)}")
+                if r.returncode == 0:
+                    issue_number = int(r.stdout.strip().split("/")[-1])
+                    created_numbers.append(issue_number)
+                    log(f"  ✓ Created issue #{issue_number}: {title}", GREEN)
+                else:
+                    log(f"  ✗ Failed to create issue: {title}", RED)
+                    log(f"    {r.stderr.strip()}", YELLOW)
+            else:  # gitlab
+                r = _docker_run(account, project_dir,
+                    f"glab issue create --title {shlex.quote(title)} --description {shlex.quote(body)} --label {shlex.quote(label)} --output json")
+                if r.returncode == 0:
+                    try:
+                        issue_number = json.loads(r.stdout.strip()).get("iid")
+                        created_numbers.append(issue_number)
+                        log(f"  ✓ Created issue #{issue_number}: {title}", GREEN)
+                    except (json.JSONDecodeError, TypeError):
+                        log(f"  ✗ Could not parse issue number for: {title}", RED)
+                else:
+                    log(f"  ✗ Failed to create issue: {title}", RED)
+                    log(f"    {r.stderr.strip()}", YELLOW)
+
+    return created_numbers
+
+
+def _fetch_issue_details(account: str, project_dir: Path, number: int) -> dict:
+    """Fetch a single issue's title, body, and url. Returns normalized dict."""
+    platform = detect_platform(account)
+    if platform == "github":
+        r = _docker_run(account, project_dir,
+            f"gh issue view {number} --json number,title,body,url")
+    else:
+        r = _docker_run(account, project_dir,
+            f"glab issue view {number} --output json")
+    if r.returncode != 0:
+        log(f"ERROR: Could not fetch issue #{number}.", RED)
+        sys.exit(1)
+    return _normalize_issue(json.loads(r.stdout.strip()), platform)
+
+
 def create_github_issues_from_prompt(prompt: str, project_dir: Path, account: str) -> TaskSource:
     """
-    Use Claude to break a prompt into multiple GitHub issues, create them,
+    Use Claude to break a prompt into issues, create them on GitHub or GitLab,
     then return the first issue as a TaskSource.
     """
-    log("Breaking prompt into GitHub issues via Claude...", BLUE)
-    
-    # Ask Claude to break the prompt into issues
-    issue_plan_prompt = f"""Break this feature request into a list of GitHub issues.
+    platform = detect_platform(account)
+    log(f"Breaking prompt into {platform.capitalize()} issues via Claude...", BLUE)
+
+    issue_plan_prompt = f"""Break this feature request into a list of issues.
 
 Feature request:
 {prompt}
@@ -301,207 +434,44 @@ Respond with ONLY the JSON array, no other text."""
         [CLAUDE_CMD, *CLAUDE_FLAGS, CLAUDE_PROMPT_FLAG, issue_plan_prompt],
         capture_output=True, text=True, env=env, cwd=project_dir
     )
-    
+
     if result.returncode != 0:
         log("ERROR: Claude failed to generate issue plan.", RED)
         sys.exit(1)
-    
-    # Parse JSON from Claude's response
+
     try:
-        # Strip markdown fences if present
         response = result.stdout.strip()
         if response.startswith("```"):
-            lines = response.split("\n")
-            response = "\n".join([l for l in lines if not l.startswith("```")])
+            response = "\n".join(l for l in response.split("\n") if not l.startswith("```"))
         issues = json.loads(response)
     except json.JSONDecodeError as e:
         log(f"ERROR: Could not parse issue list from Claude: {e}", RED)
         log(f"Raw response: {result.stdout[:500]}", YELLOW)
         sys.exit(1)
-    
-    if not isinstance(issues, list) or len(issues) == 0:
+
+    if not isinstance(issues, list) or not issues:
         log("ERROR: Claude returned an empty or invalid issue list.", RED)
         sys.exit(1)
-    
+
     log(f"  ✓ Claude generated {len(issues)} issues", GREEN)
-    
-    # Create the label if it doesn't exist
-    gh_creds = Path.home() / f".config/gh-{account}"
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh label create orchestrator-generated --description 'Created by orchestrator' --color 0366d6 2>/dev/null || true"],
-        capture_output=True
-    )
-    
-    # Fetch existing orchestrator-generated issues to avoid duplicates
-    existing_result = subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh issue list --label orchestrator-generated --state all --json number,title,state"],
-        capture_output=True, text=True
-    )
-    
-    def normalize_title(title):
-        """Normalize title for fuzzy matching: lowercase, remove punctuation, strip extra spaces"""
-        import string
-        normalized = title.lower()
-        normalized = normalized.translate(str.maketrans('', '', string.punctuation))
-        normalized = ' '.join(normalized.split())
-        return normalized
-    
-    existing_issues = {}
-    existing_normalized = {}
-    if existing_result.returncode == 0 and existing_result.stdout.strip():
-        try:
-            for existing in json.loads(existing_result.stdout.strip()):
-                title = existing["title"]
-                normalized = normalize_title(title)
-                existing_issues[title] = {
-                    "number": existing["number"],
-                    "state": existing["state"]
-                }
-                existing_normalized[normalized] = title
-        except json.JSONDecodeError:
-            pass
-    
-    # Create or update each issue via gh CLI in Docker
-    created_numbers = []
-    
-    for i, issue in enumerate(issues, 1):
-        title = issue.get("title", f"Task {i}")
-        body = issue.get("body", "")
-        
-        # Check if issue already exists (exact or fuzzy match)
-        normalized_title = normalize_title(title)
-        matched_title = None
-        
-        if title in existing_issues:
-            matched_title = title
-        elif normalized_title in existing_normalized:
-            matched_title = existing_normalized[normalized_title]
-        
-        if matched_title:
-            existing = existing_issues[matched_title]
-            issue_number = existing["number"]
-            
-            # Update the body
-            update_result = subprocess.run(
-                ["docker", "run", "--rm",
-                 "-v", f"{gh_creds}:/root/.config/gh:ro",
-                 "-v", f"{project_dir}:/workspace",
-                 "-w", "/workspace",
-                 "claude-base",
-                 "sh", "-c",
-                 f"git config --global --add safe.directory /workspace && gh issue edit {issue_number} --body {shlex.quote(body)}"],
-                capture_output=True, text=True
-            )
-            
-            if update_result.returncode == 0:
-                created_numbers.append(issue_number)
-                log(f"  ✓ Updated issue #{issue_number}: {title}", GREEN)
-            else:
-                log(f"  ✗ Failed to update issue #{issue_number}: {title}", RED)
-                log(f"    {update_result.stderr.strip()}", YELLOW)
-        else:
-            # Create new issue
-            create_result = subprocess.run(
-                ["docker", "run", "--rm",
-                 "-v", f"{gh_creds}:/root/.config/gh:ro",
-                 "-v", f"{project_dir}:/workspace",
-                 "-w", "/workspace",
-                 "claude-base",
-                 "sh", "-c",
-                 f"git config --global --add safe.directory /workspace && gh issue create --title {shlex.quote(title)} --body {shlex.quote(body)} --label orchestrator-generated"],
-                capture_output=True, text=True
-            )
-            
-            if create_result.returncode == 0:
-                # Extract issue number from URL (last part of the output URL)
-                issue_url = create_result.stdout.strip()
-                issue_number = int(issue_url.split("/")[-1])
-                created_numbers.append(issue_number)
-                log(f"  ✓ Created issue #{issue_number}: {title}", GREEN)
-            else:
-                log(f"  ✗ Failed to create issue: {title}", RED)
-            log(f"    {create_result.stderr.strip()}", YELLOW)
-    
+
+    created_numbers = _create_or_update_issues(issues, account, project_dir, "code-conductor-generated")
+
     if not created_numbers:
         log("ERROR: No issues were created.", RED)
         sys.exit(1)
-    
-    # Now pick up the first issue and return it as a TaskSource
-    first_issue_number = created_numbers[0]
-    log(f"\nPicking up issue #{first_issue_number} for execution...", BLUE)
-    
-    # Fetch the first issue details via Docker
-    fetch_result = subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue view {first_issue_number} --json number,title,body,url"],
-        capture_output=True, text=True
-    )
-    
-    if fetch_result.returncode != 0:
-        log("ERROR: Could not fetch first issue.", RED)
-        sys.exit(1)
-    
-    issue_data = json.loads(fetch_result.stdout.strip())
-    title = issue_data.get("title", "")
-    body = issue_data.get("body", "")
-    url = issue_data.get("url", "")
-    
-    description = f"{title}\n\n{body}".strip()
-    
-    # Mark it in-progress via Docker
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh label create in-progress --description 'Work in progress' --color FBCA04"],
-        capture_output=True
-    )
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue edit {first_issue_number} --add-label in-progress"],
-        capture_output=True
-    )
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue comment {first_issue_number} --body '🤖 Orchestrator picked up this issue. Work in progress.'"],
-        capture_output=True
-    )
-    
+
+    first_number = created_numbers[0]
+    log(f"\nPicking up issue #{first_number} for execution...", BLUE)
+
+    issue = _fetch_issue_details(account, project_dir, first_number)
+    _mark_issue_in_progress(account, project_dir, first_number)
+
     return TaskSource(
         kind="github",
-        description=description,
-        github_issue_number=first_issue_number,
-        github_issue_url=url,
+        description=f"{issue['title']}\n\n{issue['body']}".strip(),
+        github_issue_number=first_number,
+        github_issue_url=issue["url"],
     )
 
 
@@ -586,19 +556,19 @@ Respond with ONLY the JSON array, no other text."""
 
 def create_both_from_prompt(prompt: str, project_dir: Path, account: str) -> TaskSource:
     """
-    Use Claude to break a prompt into tasks, create GitHub issues AND tasks.md,
-    then return the first task.
+    Use Claude to break a prompt into tasks, create issues on GitHub/GitLab AND
+    write tasks.md, then return the first task as a TaskSource.
     """
-    log("Breaking prompt into tasks via Claude...", BLUE)
-    
-    # Ask Claude to break the prompt into tasks
+    platform = detect_platform(account)
+    log(f"Breaking prompt into tasks via Claude ({platform})...", BLUE)
+
     task_plan_prompt = f"""Break this feature request into a numbered list of tasks.
 
 Feature request:
 {prompt}
 
 Respond with ONLY a JSON array of tasks. Each task should have:
-- "title": A concise title  
+- "title": A concise title
 - "body": A detailed description with acceptance criteria
 
 Example format:
@@ -614,28 +584,26 @@ Respond with ONLY the JSON array, no other text."""
         [CLAUDE_CMD, *CLAUDE_FLAGS, CLAUDE_PROMPT_FLAG, task_plan_prompt],
         capture_output=True, text=True, env=env, cwd=project_dir
     )
-    
+
     if result.returncode != 0:
         log("ERROR: Claude failed to generate task plan.", RED)
         sys.exit(1)
-    
-    # Parse JSON
+
     try:
         response = result.stdout.strip()
         if response.startswith("```"):
-            lines = response.split("\n")
-            response = "\n".join([l for l in lines if not l.startswith("```")])
+            response = "\n".join(l for l in response.split("\n") if not l.startswith("```"))
         tasks = json.loads(response)
     except json.JSONDecodeError as e:
         log(f"ERROR: Could not parse task list from Claude: {e}", RED)
         sys.exit(1)
-    
-    if not isinstance(tasks, list) or len(tasks) == 0:
+
+    if not isinstance(tasks, list) or not tasks:
         log("ERROR: Claude returned an empty or invalid task list.", RED)
         sys.exit(1)
-    
+
     log(f"  ✓ Claude generated {len(tasks)} tasks", GREEN)
-    
+
     # Write tasks.md
     tasks_file = project_dir / "tasks.md"
     with open(tasks_file, "w") as f:
@@ -643,177 +611,43 @@ Respond with ONLY the JSON array, no other text."""
         f.write("## Tasks\n\n")
         for i, task in enumerate(tasks, 1):
             title = task.get("title", f"Task {i}")
-            body = task.get("body", "")
-            f.write(f"### {i}. {title}\n\n")
-            f.write(f"{body}\n\n")
-            f.write(f"Status: ⬜ Not started\n\n")
-            f.write("---\n\n")
-    
+            body  = task.get("body", "")
+            f.write(f"### {i}. {title}\n\n{body}\n\nStatus: ⬜ Not started\n\n---\n\n")
     log(f"  ✓ Wrote {tasks_file}", GREEN)
-    
-    # Create GitHub issues
-    gh_creds = Path.home() / f".config/gh-{account}"
-    
-    # Create label
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh label create orchestrator-generated --description 'Created by orchestrator' --color 0366d6 2>/dev/null || true"],
-        capture_output=True
-    )
-    
-    # Fetch existing issues
-    existing_result = subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh issue list --label orchestrator-generated --state all --json number,title,state"],
-        capture_output=True, text=True
-    )
-    
-    def normalize_title(title):
-        """Normalize title for fuzzy matching"""
-        import string
-        normalized = title.lower()
-        normalized = normalized.translate(str.maketrans('', '', string.punctuation))
-        normalized = ' '.join(normalized.split())
-        return normalized
-    
-    existing_issues = {}
-    existing_normalized = {}
-    if existing_result.returncode == 0 and existing_result.stdout.strip():
-        try:
-            for existing in json.loads(existing_result.stdout.strip()):
-                title = existing["title"]
-                normalized = normalize_title(title)
-                existing_issues[title] = {"number": existing["number"], "state": existing["state"]}
-                existing_normalized[normalized] = title
-        except json.JSONDecodeError:
-            pass
-    
-    # Create or update issues
-    issue_numbers = []
-    for i, task in enumerate(tasks, 1):
-        title = task.get("title", f"Task {i}")
-        body = task.get("body", "")
-        
-        # Check for exact or fuzzy match
-        normalized_title = normalize_title(title)
-        matched_title = None
-        
-        if title in existing_issues:
-            matched_title = title
-        elif normalized_title in existing_normalized:
-            matched_title = existing_normalized[normalized_title]
-        
-        if matched_title:
-            existing = existing_issues[matched_title]
-            issue_number = existing["number"]
-            subprocess.run(
-                ["docker", "run", "--rm",
-                 "-v", f"{gh_creds}:/root/.config/gh:ro",
-                 "-v", f"{project_dir}:/workspace",
-                 "-w", "/workspace",
-                 "claude-base",
-                 "sh", "-c",
-                 f"git config --global --add safe.directory /workspace && gh issue edit {issue_number} --body {shlex.quote(body)}"],
-                capture_output=True
-            )
-            issue_numbers.append(issue_number)
-            log(f"  ✓ Updated issue #{issue_number}: {title}", GREEN)
-        else:
-            create_result = subprocess.run(
-                ["docker", "run", "--rm",
-                 "-v", f"{gh_creds}:/root/.config/gh:ro",
-                 "-v", f"{project_dir}:/workspace",
-                 "-w", "/workspace",
-                 "claude-base",
-                 "sh", "-c",
-                 f"git config --global --add safe.directory /workspace && gh issue create --title {shlex.quote(title)} --body {shlex.quote(body)} --label orchestrator-generated"],
-                capture_output=True, text=True
-            )
-            if create_result.returncode == 0:
-                issue_url = create_result.stdout.strip()
-                issue_number = int(issue_url.split("/")[-1])
-                issue_numbers.append(issue_number)
-                log(f"  ✓ Created issue #{issue_number}: {title}", GREEN)
-    
-    # Pick up first issue
-    first_issue_number = issue_numbers[0]
-    log(f"\nPicking up issue #{first_issue_number} for execution...", BLUE)
-    
-    fetch_result = subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue view {first_issue_number} --json number,title,body,url"],
-        capture_output=True, text=True
-    )
-    
-    if fetch_result.returncode != 0:
-        log("ERROR: Could not fetch first issue.", RED)
-        sys.exit(1)
-    
-    issue_data = json.loads(fetch_result.stdout.strip())
-    title = issue_data.get("title", "")
-    body = issue_data.get("body", "")
-    url = issue_data.get("url", "")
-    
-    # Mark in-progress
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         "git config --global --add safe.directory /workspace && gh label create in-progress --description 'Work in progress' --color FBCA04 2>/dev/null || true"],
-        capture_output=True
-    )
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue edit {first_issue_number} --add-label in-progress"],
-        capture_output=True
-    )
-    subprocess.run(
-        ["docker", "run", "--rm",
-         "-v", f"{gh_creds}:/root/.config/gh:ro",
-         "-v", f"{project_dir}:/workspace",
-         "-w", "/workspace",
-         "claude-base",
-         "sh", "-c",
-         f"git config --global --add safe.directory /workspace && gh issue comment {first_issue_number} --body '🤖 Orchestrator picked up this issue. Work in progress.'"],
-        capture_output=True
-    )
-    
+
+    # Create issues on GitHub / GitLab (skipped for Bitbucket)
+    issue_numbers = _create_or_update_issues(tasks, account, project_dir, "code-conductor-generated")
+
+    if issue_numbers:
+        first_number = issue_numbers[0]
+        log(f"\nPicking up issue #{first_number} for execution...", BLUE)
+        issue = _fetch_issue_details(account, project_dir, first_number)
+        _mark_issue_in_progress(account, project_dir, first_number)
+        return TaskSource(
+            kind="github",
+            description=f"{issue['title']}\n\n{issue['body']}".strip(),
+            github_issue_number=first_number,
+            github_issue_url=issue["url"],
+        )
+
+    # Fallback: return the first task as a plain prompt
+    first = tasks[0]
     return TaskSource(
-        kind="github",
-        description=f"{title}\n\n{body}".strip(),
-        github_issue_number=first_issue_number,
-        github_issue_url=url,
+        kind="prompt",
+        description=f"{first.get('title', 'Task 1')}\n\n{first.get('body', '')}".strip()
     )
 
 # ── Environment / account helpers ────────────────────────────────────
 
 def _build_env(account: str) -> dict:
     """
-    Build an environment dict that routes Claude Code and gh to the
+    Build an environment dict that routes Claude Code and gh/glab to the
     correct account's credential directory.
+
+    Credential layout:
+      ~/.claude-{account}/          — Claude Code config
+      ~/.config/gh-{account}/       — GitHub CLI (gh) config
+      ~/.config/glab-{account}/     — GitLab CLI (glab) config
 
     Strategy: Try CLAUDE_CONFIG_DIR first. If your version of Claude Code
     doesn't respect it, switch to the HOME-override fallback by uncommenting
@@ -822,12 +656,8 @@ def _build_env(account: str) -> dict:
     env = os.environ.copy()
     home = Path.home()
 
-    if account == "work":
-        env["CLAUDE_CONFIG_DIR"] = str(home / ".claude-work")
-        env["GH_CONFIG_DIR"]     = str(home / ".config" / "gh-work")
-    else:
-        env["CLAUDE_CONFIG_DIR"] = str(home / ".claude-personal")
-        env["GH_CONFIG_DIR"]     = str(home / ".config" / "gh-personal")
+    env["CLAUDE_CONFIG_DIR"] = str(home / f".claude-{account}")
+    env["GH_CONFIG_DIR"]     = str(home / ".config" / f"gh-{account}")
 
     # ── HOME-override fallback ──
     # If CLAUDE_CONFIG_DIR is not respected by your version of Claude Code,
@@ -849,6 +679,61 @@ def _build_env(account: str) -> dict:
     # env["HOME"] = str(tmp_home)
 
     return env
+
+
+def detect_platform(account: str) -> str:
+    """
+    Return 'github', 'gitlab', or 'bitbucket' by inspecting credential directories.
+
+    Detection order:
+      1. ~/.config/gh-{account}/hosts.yml exists → GitHub (gh CLI)
+      2. ~/.config/glab-{account}/config.yml exists → GitLab (glab CLI)
+      3. Otherwise → Bitbucket (git credential store)
+    """
+    home = Path.home()
+    if (home / ".config" / f"gh-{account}" / "hosts.yml").exists():
+        return "github"
+    if (home / ".config" / f"glab-{account}" / "config.yml").exists():
+        return "gitlab"
+    return "bitbucket"
+
+
+def _docker_run(
+    account: str,
+    project_dir: Path,
+    sh_cmd: str,
+    *,
+    capture: bool = True,
+    text: bool = True,
+) -> subprocess.CompletedProcess:
+    """
+    Run a shell command in a claude-base Docker container with the correct
+    credential directory mounted for the detected platform.
+
+    Prepends the git safe.directory config to sh_cmd automatically.
+    """
+    platform = detect_platform(account)
+    home = Path.home()
+
+    if platform == "gitlab":
+        creds_dir = home / ".config" / f"glab-{account}"
+        mount_target = "/root/.config/glab-cli"
+    else:
+        creds_dir = home / ".config" / f"gh-{account}"
+        mount_target = "/root/.config/gh"
+
+    safe_git = "git config --global --add safe.directory /workspace && "
+    return subprocess.run(
+        [
+            "docker", "run", "--rm",
+            "-v", f"{creds_dir}:{mount_target}:ro",
+            "-v", f"{project_dir}:/workspace",
+            "-w", "/workspace",
+            "claude-base",
+            "sh", "-c", safe_git + sh_cmd,
+        ],
+        capture_output=capture, text=text,
+    )
 
 # ── Claude Code subprocess interface ─────────────────────────────────
 
@@ -1285,13 +1170,35 @@ def build_commit_prompt(
     plan: Plan,
     review_summary: str,
     project_dir: Path,
+    account: str = "personal",
 ) -> str:
     issue_str = ""
     if task.github_issue_number:
         issue_str = f"\nCloses #{task.github_issue_number}"
 
+    platform = detect_platform(account)
+    if platform == "gitlab":
+        pr_instruction = (
+            f"4. Create a merge request using `glab mr create "
+            f"--source-branch {plan.branch_name} --target-branch main` with:\n"
+            "           - A descriptive title\n"
+            "           - A description listing what was implemented and how\n"
+            "           - Note which parts were agent-generated vs directly implemented"
+        )
+    elif platform == "bitbucket":
+        pr_instruction = (
+            "4. Push the branch (PR creation on Bitbucket must be done manually in the web UI)."
+        )
+    else:  # github
+        pr_instruction = (
+            "4. Create a PR using `gh pr create` with:\n"
+            "           - A descriptive title\n"
+            "           - A body listing what was implemented and how\n"
+            "           - Note which parts were agent-generated vs directly implemented"
+        )
+
     return textwrap.dedent(f"""
-        The implementation is complete and reviewed. Now commit and create a PR.
+        The implementation is complete and reviewed. Now commit and ship.
 
         ## Task
         {task.description}
@@ -1308,10 +1215,7 @@ def build_commit_prompt(
            Format: `<type>: <short description>`
            Types: feat, fix, refactor, test, docs, chore
         3. Push the branch: `git push -u origin {plan.branch_name}`
-        4. Create a PR using `gh pr create` with:
-           - A descriptive title
-           - A body listing what was implemented and how
-           - Note which parts were agent-generated vs directly implemented{issue_str}
+        {pr_instruction}{issue_str}
 
         Do all of this now.
     """).strip()
@@ -1370,7 +1274,8 @@ def main() -> None:
     parser.add_argument("--repo",        default=None,   help="GitHub repo to clone if project-dir doesn't exist (owner/repo)")
     parser.add_argument("--agents",      type=int, default=2, help="Max parallel Ollama agents (default: 2, increase on Mac Mini)")
     parser.add_argument("--model",       default="deepseek-coder:6.7b", help="Ollama model name")
-    parser.add_argument("--account",     default="personal", choices=["personal", "work"])
+    parser.add_argument("--account",     default="personal",
+                        help="Account name — must match a ~/.claude-<name> credential directory (default: personal)")
     parser.add_argument("--dry-run",     action="store_true", help="Plan only — don't run agents or commit")
     parser.add_argument("--no-pr",       action="store_true", help="Commit but skip PR creation")
     args = parser.parse_args()
@@ -1484,15 +1389,14 @@ def main() -> None:
     review_summary = run_claude(review_prompt, project_dir, args.account,
                                 timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
 
+    platform = detect_platform(args.account)
     if not args.no_pr:
-        commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir)
+        commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
         run_claude(commit_prompt, project_dir, args.account,
                    timeout=CLAUDE_TIMEOUT, label="Claude Committer")
     else:
-        commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir)
-        commit_prompt = commit_prompt.replace(
-            "4. Create a PR", "4. Skip PR creation. Just commit and push."
-        )
+        commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
+        commit_prompt += "\n\nNOTE: Skip PR/MR creation. Just commit and push the branch."
         run_claude(commit_prompt, project_dir, args.account,
                    timeout=CLAUDE_TIMEOUT, label="Claude Committer")
 
@@ -1502,7 +1406,8 @@ def main() -> None:
     if task.github_issue_url:
         log(f"  Issue: {task.github_issue_url}", BLUE)
     log(f"  Branch: {plan.branch_name}", BLUE)
-    log(f"\nReview the PR on GitHub when ready.\n", BOLD)
+    pr_label = "MR" if platform == "gitlab" else "PR"
+    log(f"\nReview the {pr_label} when ready.\n", BOLD)
 
 
 if __name__ == "__main__":

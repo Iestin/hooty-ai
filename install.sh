@@ -102,6 +102,24 @@ sudo apt-get install -y --no-install-recommends \
     ufw \
     >/dev/null
 
+step "Installing glab (GitLab CLI)…"
+if command -v glab &>/dev/null; then
+    ok "glab already installed — skipping"
+elif apt-cache show glab >/dev/null 2>&1; then
+    sudo apt-get install -y --no-install-recommends glab >/dev/null
+    ok "glab installed via apt"
+else
+    _arch=$(dpkg --print-architecture)
+    _glab_ver=$(curl -fsSL "https://api.github.com/repos/gitlab-org/cli/releases/latest" \
+                | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'][1:])")
+    curl -fsSL "https://github.com/gitlab-org/cli/releases/download/v${_glab_ver}/glab_${_glab_ver}_linux_${_arch}.tar.gz" \
+        -o /tmp/glab.tar.gz
+    tar -xzf /tmp/glab.tar.gz -C /tmp
+    sudo install -m 755 /tmp/bin/glab /usr/local/bin/glab
+    rm -rf /tmp/glab*
+    ok "glab ${_glab_ver} installed"
+fi
+
 ok "System packages ready"
 
 # ── 2. Node.js ────────────────────────────────────────────────────────────────
@@ -258,6 +276,15 @@ RUN apt-get update && apt-get install -y \
     python3 python3-pip \
     build-essential jq gh \
     && rm -rf /var/lib/apt/lists/*
+
+RUN ARCH=$(dpkg --print-architecture) && \
+    GLAB_VER=$(curl -fsSL "https://api.github.com/repos/gitlab-org/cli/releases/latest" \
+               | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'][1:])") && \
+    curl -fsSL "https://github.com/gitlab-org/cli/releases/download/v${GLAB_VER}/glab_${GLAB_VER}_linux_${ARCH}.tar.gz" \
+      -o /tmp/glab.tar.gz && \
+    tar -xzf /tmp/glab.tar.gz -C /tmp && \
+    install -m 755 /tmp/bin/glab /usr/local/bin/glab && \
+    rm -rf /tmp/glab*
 
 RUN npm install -g @anthropic-ai/claude-code
 

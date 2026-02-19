@@ -303,7 +303,7 @@ orch --source prompt:"add a hello world endpoint" \
 orch --source file:~/tasks/my-task.md \
      --project-dir ~/projects/personal/my-api
 
-# From the next open GitHub issue
+# From the next open issue (GitHub or GitLab, auto-detected)
 orch --source github \
      --project-dir ~/projects/work/my-api \
      --account work
@@ -312,19 +312,34 @@ orch --source github \
 orch --source prompt:"refactor auth module" \
      --project-dir ~/projects/personal/my-api \
      --dry-run
+
+# Plan mode — break a big feature into issues before executing
+orch --source github-plan:"build a user authentication system" \
+     --project-dir ~/projects/personal/my-api
 ```
 
 **All flags:**
 
 | Flag | Default | Description |
 |---|---|---|
-| `--source` | *(required)* | `prompt:"..."`, `file:path`, or `github` |
+| `--source` | *(required)* | `prompt:"..."`, `file:path`, `github`, `github-plan:"..."`, `tasks-plan:"..."`, or `both-plan:"..."` |
 | `--project-dir` | current dir | Path to the git repo root |
-| `--account` | `personal` | `personal` or `work` |
+| `--account` | `personal` | Account name — must match a `~/.claude-<name>` credential directory |
 | `--agents` | `2` | Max parallel Ollama agents |
 | `--model` | `deepseek-coder:6.7b` | Ollama model name |
-| `--dry-run` | off | Plan only — no execution, no commits |
-| `--no-pr` | off | Commit and push, but skip PR creation |
+| `--dry-run` | off | Generate plan and stop — no agents, no commits, no git changes |
+| `--no-pr` | off | Commit and push, but skip PR/MR creation |
+
+### Plan mode vs dry-run
+
+**Plan mode** (`--source github-plan:`, `tasks-plan:`, or `both-plan:`) decomposes a prompt into structured work items before executing:
+- `github-plan:"..."` — creates GitHub/GitLab issues from the prompt, then picks up the first one
+- `tasks-plan:"..."` — writes a `tasks.md` file, then runs the first task
+- `both-plan:"..."` — does both (issues + tasks.md), then executes
+
+Plan mode forces Claude-only execution (`--agents 1`, no local LLMs). Use it when you want to organise a large feature into trackable work items.
+
+**Dry-run** (`--dry-run`) generates the execution plan (branch name, subtasks, file assignments) and then stops — no agents are run, no files are changed, no commits are made. Use it to preview what Code Conductor will do, or to verify your `CLAUDE.md` is set up correctly.
 
 ---
 
@@ -346,54 +361,150 @@ The template has four required sections:
 3. **Build & test commands** — Claude runs these during review to verify the implementation
 4. **Code Conductor instructions** — pre-filled JSON format and partitioning rules; keep this section intact
 
-Projects live under `~/projects/`:
+Projects live under `~/projects/` grouped by account name:
 
 ```
 ~/projects/
 ├── personal/
-│   └── my-api/          ← git repo with CLAUDE.md
-└── work/
-    └── company-service/ ← git repo with CLAUDE.md
+│   └── my-api/           ← git repo with CLAUDE.md
+├── work/
+│   └── company-service/  ← git repo with CLAUDE.md
+└── client-acme/
+    └── their-app/        ← git repo with CLAUDE.md
 ```
 
 ---
 
 ## Accounts
 
-Code Conductor supports two accounts — **personal** (GitHub) and **work** (Bitbucket or GitHub) — with credentials stored separately so you can switch between them per-job.
+Code Conductor supports any number of named accounts. The account name can be anything — `personal`, `work`, `client-acme`, `freelance`, etc. Each account has its own Claude credentials and source control credentials stored separately.
 
 Credentials are stored in:
 ```
-~/.claude-personal/    ← Claude config for personal account
-~/.claude-work/        ← Claude config for work account
-~/.config/gh-personal/ ← GitHub CLI auth for personal
-~/.config/gh-work/     ← Git credentials for work (Bitbucket or GitHub)
+~/.claude-{account}/         ← Claude Code config
+~/.config/gh-{account}/      ← GitHub CLI (gh) config
+~/.config/glab-{account}/    ← GitLab CLI (glab) config  (GitLab accounts only)
 ```
 
-The installer sets up the personal account interactively. To set up the work account:
+The **platform** (GitHub, GitLab, or Bitbucket) is auto-detected from the credential directories:
+- `~/.config/gh-{account}/hosts.yml` present → **GitHub**
+- `~/.config/glab-{account}/config.yml` present → **GitLab**
+- Neither → **Bitbucket** (uses git credential store)
+
+Projects live under `~/projects/` grouped by account name:
+
+```
+~/projects/
+├── personal/          ← GitHub account
+│   └── my-api/
+├── work/              ← Bitbucket account
+│   └── company-service/
+└── client-acme/       ← another GitHub or GitLab account
+    └── their-app/
+```
+
+The installer sets up the `personal` account interactively. To add another account, follow the source control setup steps below for your platform.
+
+---
+
+## Source control
+
+### GitHub
+
+Code Conductor uses the `gh` CLI (already in the `claude-base` Docker image).
+
+**Set up a GitHub account:**
 
 ```bash
-# Authenticate Claude for work
-CLAUDE_CONFIG_DIR=~/.claude-work claude
+# Authenticate Claude Code
+CLAUDE_CONFIG_DIR=~/.claude-personal claude
+# Sign in, then /quit
 
-# Authenticate git/GitHub for work (inside container)
+# Authenticate gh CLI (inside container)
+docker run -it --rm \
+    -v ~/.claude-personal:/root/.claude \
+    -v ~/.config/gh-personal:/root/.config/gh \
+    claude-base bash
+# Inside:
+# claude       ← authenticate, then /quit
+# gh auth login ← GitHub.com, HTTPS, paste token
+```
+
+After this, `~/.config/gh-personal/hosts.yml` will exist → Code Conductor detects GitHub.
+
+**Supported:** issue listing, issue/label creation, PR creation, repo cloning, repo listing in UI.
+
+---
+
+### GitLab
+
+Code Conductor uses the `glab` CLI (in the `claude-base` Docker image and installed on the host by `install.sh`).
+
+**Set up a GitLab account:**
+
+```bash
+mkdir -p ~/.claude-gitlab ~/.config/glab-gitlab
+
+# Authenticate Claude Code
+CLAUDE_CONFIG_DIR=~/.claude-gitlab claude
+# Sign in, then /quit
+
+# Authenticate glab (inside container)
+docker run -it --rm \
+    -v ~/.claude-gitlab:/root/.claude \
+    -v ~/.config/glab-gitlab:/root/.config/glab-cli \
+    claude-base bash
+# Inside:
+# claude          ← authenticate, then /quit
+# glab auth login ← gitlab.com, HTTPS, paste personal access token
+```
+
+After this, `~/.config/glab-gitlab/config.yml` will exist → Code Conductor detects GitLab.
+
+**Supported:** issue listing, issue/label creation, MR creation, repo cloning, repo listing in UI.
+
+Then add a project directory and you're ready:
+
+```bash
+mkdir -p ~/projects/gitlab
+orch --source prompt:"add a login page" \
+     --project-dir ~/projects/gitlab/my-app \
+     --account gitlab
+```
+
+---
+
+### Bitbucket
+
+Code Conductor uses git credential store for Bitbucket (no Bitbucket CLI is used).
+
+**Set up a Bitbucket account:**
+
+```bash
+mkdir -p ~/.claude-work ~/.config/gh-work
+
+# Authenticate Claude Code
+CLAUDE_CONFIG_DIR=~/.claude-work claude
+# Sign in, then /quit
+
+# Store Bitbucket credentials (inside container)
 docker run -it --rm \
     -v ~/.claude-work:/root/.claude \
     -v ~/.config/gh-work:/root/.config/gh \
     claude-base bash
-# Inside: claude → /quit, then set up git credentials
+# Inside:
+# claude       ← authenticate, then /quit
+# echo "https://YOUR_USERNAME:YOUR_APP_PASSWORD@bitbucket.org" \
+#     > /root/.config/gh/.git-credentials
+# git config --global credential.helper \
+#     "store --file /root/.config/gh/.git-credentials"
+# git config --global user.name "Your Name"
+# git config --global user.email "you@company.com"
 ```
 
-For Bitbucket (inside the container):
+After this, `~/.config/gh-work/.git-credentials` exists but no `hosts.yml` → Code Conductor detects Bitbucket.
 
-```bash
-echo "https://YOUR_USERNAME:YOUR_APP_PASSWORD@bitbucket.org" \
-    > /root/.config/gh/.git-credentials
-git config --global credential.helper \
-    "store --file /root/.config/gh/.git-credentials"
-git config --global user.name "Your Name"
-git config --global user.email "you@company.com"
-```
+**Supported:** git push/pull, repo cloning. Issue tracking and PR creation must be done manually in the Bitbucket web UI.
 
 ---
 

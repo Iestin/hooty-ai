@@ -289,8 +289,7 @@
       <div class="field-group">
         <label>Account</label>
         <select name="account" id="account-select">
-          <option value="personal">Personal</option>
-          <option value="work">Work</option>
+          <option value="personal">personal</option>
         </select>
       </div>
 
@@ -355,8 +354,7 @@
     <div class="field-group">
       <label>Account</label>
       <select id="create-account">
-        <option value="personal">Personal</option>
-        <option value="work">Work</option>
+        <option value="personal">personal</option>
       </select>
     </div>
 
@@ -379,8 +377,7 @@
     <div class="field-group">
       <label>Account</label>
       <select id="clone-account">
-        <option value="personal">Personal (GitHub)</option>
-        <option value="work">Work (Bitbucket)</option>
+        <option value="personal">personal</option>
       </select>
     </div>
 
@@ -403,15 +400,30 @@
 
 <script>
   // ── All projects data from server ──
-  const allProjects = { personal: [], work: [] };
+  const allProjects = {};
 
-  // Load projects for both accounts on page load
-  Promise.all([
-    fetch('/api/projects/personal').then(r => r.json()),
-    fetch('/api/projects/work').then(r => r.json())
-  ]).then(([personal, work]) => {
-    allProjects.personal = personal;
-    allProjects.work = work;
+  // Load accounts and projects dynamically on page load
+  fetch('/api/accounts').then(r => r.json()).then(accounts => {
+    const accountSelects = [
+      document.getElementById('account-select'),
+      document.getElementById('create-account'),
+      document.getElementById('clone-account'),
+    ];
+    accountSelects.forEach(sel => {
+      if (!sel) return;
+      sel.innerHTML = accounts.map(a =>
+        `<option value="${a.name}">${a.name} (${a.platform})</option>`
+      ).join('');
+    });
+
+    return Promise.all(
+      accounts.map(a =>
+        fetch(`/api/projects/${a.name}`).then(r => r.json()).then(projects => {
+          allProjects[a.name] = projects;
+        })
+      )
+    );
+  }).then(() => {
     accountSelect.dispatchEvent(new Event('change'));
   });
 
@@ -631,8 +643,7 @@
 
   function loadRepos(account) {
     cloneRepoWrap.innerHTML = '<div class="repo-loading">Loading repos...</div>';
-    const endpoint = account === 'personal' ? '/api/github-repos' : '/api/bitbucket-repos';
-    fetch(endpoint).then(r => r.json()).then(repos => {
+    fetch(`/api/repos/${encodeURIComponent(account)}`).then(r => r.json()).then(repos => {
       if (!repos.length) {
         cloneRepoWrap.innerHTML = '<div class="repo-loading">No repos found — check credentials</div>';
         return;
