@@ -58,7 +58,7 @@ except ImportError:
 # ── Constants ────────────────────────────────────────────────────────
 
 OLLAMA_BASE_URL = "http://localhost:11434"
-CLAUDE_TIMEOUT = 300   # seconds to wait for a Claude Code subprocess
+CLAUDE_TIMEOUT = 600   # seconds to wait for a Claude Code subprocess
 AGENT_TIMEOUT  = 180   # seconds to wait for a single Ollama agent
 MAX_RETRIES    = 1     # how many times to retry a broken agent response
 
