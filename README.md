@@ -151,6 +151,14 @@ tmux new -s cc
 code-conductor
 ```
 
+**tmux basics:**
+
+| Action | Keys |
+|---|---|
+| Detach (leave running in background) | `Ctrl+B` then `D` |
+| Kill the session | `Ctrl+B` then `X`, confirm with `Y` |
+| Reattach to a session | `tmux attach -t cc` |
+
 #### Mac Mini headless server setup
 
 A Mac Mini makes an excellent always-on Code Conductor server. Here's how to set one up from scratch without an Apple account.
