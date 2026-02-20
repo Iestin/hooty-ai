@@ -883,11 +883,170 @@ def run_claude(
         log(f"  ✗ {label} exited with code {result.returncode}", RED)
         if result.stderr:
             log(f"  stderr: {result.stderr[:500]}", YELLOW)
+        if result.stdout:
+            log(f"  stdout: {result.stdout[:500]}", YELLOW)
         return None
 
     output = result.stdout.strip()
     log(f"  ✓ {label} responded ({len(output)} chars)", GREEN)
     return output
+
+
+def run_senior_model(prompt: str, model: str, timeout: int = 300) -> Optional[str]:
+    """Call an Ollama model synchronously as a senior engineer fallback."""
+    log(f"  → Calling senior model ({model})...", BLUE)
+    try:
+        with httpx.Client() as client:
+            resp = client.post(
+                f"{OLLAMA_BASE_URL}/api/generate",
+                json={"model": model, "prompt": prompt, "stream": False},
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            output = resp.json().get("response", "").strip()
+            log(f"  ✓ Senior model responded ({len(output)} chars)", GREEN)
+            return output
+    except httpx.TimeoutException:
+        log(f"  ✗ Senior model timed out after {timeout}s", RED)
+        return None
+    except Exception as e:
+        log(f"  ✗ Senior model error: {e}", RED)
+        return None
+
+
+def senior_review(
+    task: "TaskSource",
+    plan: "Plan",
+    completed_subtasks: list,
+    project_dir: Path,
+    model: str,
+    agent_timeout: int = 300,
+) -> Optional[str]:
+    """
+    Run a review using a senior Ollama model when Claude is unavailable.
+    Extracts [FILE: path] blocks from the response and writes them to disk.
+    Returns a short summary string, or None on failure.
+    """
+    ctx = load_prompt_context()
+    diff = get_git_diff(project_dir)
+    failed = [s for s in completed_subtasks if s.status == "failed"]
+    failed_str = "\n".join(f"- Subtask {s.id}: {s.description}" for s in failed) or "None"
+    self_tasks_str = "\n".join(f"- {t}" for t in plan.self_tasks) or "None"
+
+    prompt = textwrap.dedent(f"""
+        You are a senior software engineer doing a corrective review.
+
+        ## Original Task
+        {task.description}
+
+        ## Failed Subtasks (you must implement these)
+        {failed_str}
+
+        ## Tasks Reserved for You
+        {self_tasks_str}
+
+        ## Current Git Diff
+        ```diff
+        {diff if diff else "(no changes yet)"}
+        ```
+
+        ## Review Instructions
+        {ctx["review_instructions"]}
+
+        ## Output Format
+        For every file you create or modify, output it as a fenced code block with a
+        [FILE: path] marker as the first line inside the fence. Example:
+
+        ```typescript
+        [FILE: src/components/Foo.tsx]
+        <full file content>
+        ```
+
+        After all file blocks, write a short summary of what you changed and why.
+    """).strip()
+
+    output = run_senior_model(prompt, model, timeout=agent_timeout)
+    if not output:
+        return None
+
+    # Extract and apply any file blocks
+    files = extract_files_from_agent_output(output, [])
+    for rel_path, content in files.items():
+        full_path = project_dir / rel_path
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+        full_path.write_text(content)
+        log(f"  ✓ Senior model wrote {rel_path}", GREEN)
+
+    # Return everything after the last code block as the summary, or a generic one
+    summary = re.sub(r"```.*?```", "", output, flags=re.DOTALL).strip()
+    return summary or "Senior model review complete."
+
+
+def senior_commit(
+    task: "TaskSource",
+    plan: "Plan",
+    review_summary: str,
+    project_dir: Path,
+    account: str,
+    model: str,
+    no_pr: bool,
+    agent_timeout: int = 300,
+) -> None:
+    """
+    Commit and push using direct git/gh commands, with commit message from senior model.
+    Used when Claude is unavailable for the commit step.
+    """
+    # Generate commit message
+    msg_prompt = textwrap.dedent(f"""
+        Write a git commit message for the following change.
+        Format: <type>: <short description>
+        Types: feat, fix, refactor, test, docs, chore
+        One line only. No explanation. No co-authored-by lines.
+
+        Task: {task.description[:300]}
+        Summary: {review_summary[:300]}
+    """).strip()
+
+    commit_msg = run_senior_model(msg_prompt, model, timeout=60)
+    if not commit_msg or "\n" in commit_msg.strip():
+        # Fallback: derive from task description
+        first_line = task.description.splitlines()[0][:60]
+        commit_msg = f"feat: {first_line}"
+    commit_msg = commit_msg.strip().splitlines()[0]  # ensure single line
+
+    # Stage, commit, push
+    subprocess.run(["git", "add", "-A"], cwd=project_dir, check=True)
+    subprocess.run(["git", "commit", "-m", commit_msg], cwd=project_dir, check=True)
+    subprocess.run(
+        ["git", "push", "-u", "origin", plan.branch_name],
+        cwd=project_dir, check=True
+    )
+    log(f"  ✓ Committed and pushed: {commit_msg}", GREEN)
+
+    if no_pr:
+        return
+
+    # Create PR/MR
+    platform = detect_platform(account)
+    title = commit_msg
+    body = review_summary[:1000]
+    issue_ref = f"\n\nCloses #{task.github_issue_number}" if task.github_issue_number else ""
+
+    if platform == "github":
+        env = _build_env(account)
+        subprocess.run(
+            ["gh", "pr", "create", "--title", title, "--body", body + issue_ref,
+             "--head", plan.branch_name],
+            cwd=project_dir, env=env
+        )
+    elif platform == "gitlab":
+        env = _build_env(account)
+        subprocess.run(
+            ["glab", "mr", "create", "--title", title, "--description", body + issue_ref,
+             "--source-branch", plan.branch_name, "--target-branch", "main"],
+            cwd=project_dir, env=env
+        )
+    log("  ✓ PR/MR created", GREEN)
 
 
 def extract_json(text: str) -> Optional[dict | list]:
@@ -1141,6 +1300,7 @@ async def run_agent(
     task_description: str,
     model: str,
     client: httpx.AsyncClient,
+    agent_timeout: int = AGENT_TIMEOUT,
 ) -> Subtask:
     for attempt in range(MAX_RETRIES + 1):
         if attempt > 0:
@@ -1179,13 +1339,13 @@ async def run_agent(
             response = await client.post(
                 f"{OLLAMA_BASE_URL}/api/generate",
                 json={"model": model, "prompt": prompt, "stream": False},
-                timeout=AGENT_TIMEOUT,
+                timeout=agent_timeout,
             )
             response.raise_for_status()
             result = response.json()
             subtask.output = result.get("response", "")
         except httpx.TimeoutException:
-            log(f"  ✗ Agent {subtask.id} timed out after {AGENT_TIMEOUT}s", RED)
+            log(f"  ✗ Agent {subtask.id} timed out after {agent_timeout}s", RED)
             subtask.status = "failed"
             subtask.output = ""
             break
@@ -1233,15 +1393,16 @@ async def run_all_agents(
     task: TaskSource,
     model: str,
     max_agents: int,
+    agent_timeout: int = AGENT_TIMEOUT,
 ) -> list[Subtask]:
     agent_subtasks = [s for s in plan.subtasks if s.complexity != "complex"]
-    log(f"Running {len(agent_subtasks)} agent(s) (max parallel: {max_agents})...", BOLD)
+    log(f"Running {len(agent_subtasks)} agent(s) (max parallel: {max_agents}, timeout: {agent_timeout}s)...", BOLD)
 
     semaphore = asyncio.Semaphore(max_agents)
 
     async def bounded_agent(subtask: Subtask, client: httpx.AsyncClient) -> Subtask:
         async with semaphore:
-            return await run_agent(subtask, project_dir, task.description, model, client)
+            return await run_agent(subtask, project_dir, task.description, model, client, agent_timeout)
 
     async with httpx.AsyncClient() as client:
         # Verify Ollama is reachable
@@ -1463,8 +1624,10 @@ def main() -> None:
     parser.add_argument("--source",      required=True,  help='Task source: prompt:"...", file:path, or github')
     parser.add_argument("--project-dir", default=".",    help="Project root directory (default: current dir)")
     parser.add_argument("--repo",        default=None,   help="GitHub repo to clone if project-dir doesn't exist (owner/repo)")
-    parser.add_argument("--agents",      type=int, default=2, help="Max parallel Ollama agents (default: 2, increase on Mac Mini)")
-    parser.add_argument("--model",       default="deepseek-coder:6.7b", help="Ollama model name")
+    parser.add_argument("--agents",        type=int, default=2,   help="Max parallel Ollama agents (default: 2)")
+    parser.add_argument("--agent-timeout", type=int, default=AGENT_TIMEOUT, help=f"Seconds to wait per agent (default: {AGENT_TIMEOUT})")
+    parser.add_argument("--model",         default="deepseek-coder:6.7b", help="Ollama model name")
+    parser.add_argument("--senior-model",  default="", help="Ollama model to use as fallback if Claude is unavailable")
     parser.add_argument("--account",     default="personal",
                         help="Account name — must match a ~/.claude-<name> credential directory (default: personal)")
     parser.add_argument("--dry-run",     action="store_true", help="Plan only — don't run agents or commit")
@@ -1528,6 +1691,10 @@ def main() -> None:
     planning_prompt = build_planning_prompt(task, project_dir, args.agents)
     plan_output = run_claude(planning_prompt, project_dir, args.account, label="Claude Planner")
 
+    if not plan_output and args.senior_model:
+        log(f"  Claude unavailable — falling back to senior model for planning...", YELLOW)
+        plan_output = run_senior_model(planning_prompt, args.senior_model, timeout=args.agent_timeout)
+
     if not plan_output:
         log("ERROR: Claude returned no output during planning.", RED)
         sys.exit(1)
@@ -1577,7 +1744,7 @@ def main() -> None:
     # ── Step 4: Run agents ───────────────────────────────────────────
     log_phase("STEP 4 / 5 — Running Local LLM Agents")
     completed_subtasks = asyncio.run(
-        run_all_agents(plan, project_dir, task, args.model, args.agents)
+        run_all_agents(plan, project_dir, task, args.model, args.agents, args.agent_timeout)
     )
 
     done_count   = sum(1 for s in completed_subtasks if s.status == "done")
@@ -1593,20 +1760,38 @@ def main() -> None:
                                 timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
 
     if review_summary is None:
-        log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
-        log("Fix any issues and re-run, or increase CLAUDE_TIMEOUT.", YELLOW)
-        sys.exit(1)
+        if args.senior_model:
+            log(f"\n  Claude unavailable — falling back to senior model for review...", YELLOW)
+            review_summary = senior_review(
+                task, plan, completed_subtasks, project_dir,
+                args.senior_model, args.agent_timeout
+            )
+        if review_summary is None:
+            log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
+            log("Fix any issues and re-run, or increase CLAUDE_TIMEOUT.", YELLOW)
+            sys.exit(1)
 
     platform = detect_platform(args.account)
+    used_senior_for_commit = False
     if not args.no_pr:
         commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
-        run_claude(commit_prompt, project_dir, args.account,
-                   timeout=CLAUDE_TIMEOUT, label="Claude Committer")
+        commit_ok = run_claude(commit_prompt, project_dir, args.account,
+                               timeout=CLAUDE_TIMEOUT, label="Claude Committer")
+        if commit_ok is None and args.senior_model:
+            log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
+            senior_commit(task, plan, review_summary, project_dir, args.account,
+                          args.senior_model, no_pr=False, agent_timeout=args.agent_timeout)
+            used_senior_for_commit = True
     else:
         commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
         commit_prompt += "\n\nNOTE: Skip PR/MR creation. Just commit and push the branch."
-        run_claude(commit_prompt, project_dir, args.account,
-                   timeout=CLAUDE_TIMEOUT, label="Claude Committer")
+        commit_ok = run_claude(commit_prompt, project_dir, args.account,
+                               timeout=CLAUDE_TIMEOUT, label="Claude Committer")
+        if commit_ok is None and args.senior_model:
+            log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
+            senior_commit(task, plan, review_summary, project_dir, args.account,
+                          args.senior_model, no_pr=True, agent_timeout=args.agent_timeout)
+            used_senior_for_commit = True
 
     # ── Line count breakdown ──────────────────────────────────────────
     if base_sha:

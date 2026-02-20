@@ -108,6 +108,38 @@ def get_projects() -> dict[str, list[str]]:
         ) if os.path.isdir(path) else []
     return projects
 
+def get_account_details(account: str) -> dict:
+    """Return full status info for an account."""
+    home = os.path.expanduser("~")
+    platform = detect_platform(account)
+
+    claude_dir = os.path.join(home, f".claude-{account}")
+    claude_ok  = os.path.exists(os.path.join(claude_dir, ".credentials.json"))
+
+    gh_dir     = os.path.join(home, ".config", f"gh-{account}")
+    glab_dir   = os.path.join(home, ".config", f"glab-{account}")
+    sc_ok      = (
+        os.path.exists(os.path.join(gh_dir, "hosts.yml")) or
+        os.path.exists(os.path.join(glab_dir, "config.yml")) or
+        os.path.exists(os.path.join(gh_dir, ".git-credentials"))
+    )
+
+    projects_dir = os.path.join(PROJECTS_BASE, account)
+    project_count = len([
+        d for d in (os.listdir(projects_dir) if os.path.isdir(projects_dir) else [])
+        if os.path.isdir(os.path.join(projects_dir, d))
+    ])
+
+    return {
+        "name":          account,
+        "platform":      platform,
+        "claude_ok":     claude_ok,
+        "sc_ok":         sc_ok,
+        "project_count": project_count,
+        "claude_dir":    claude_dir,
+        "gh_dir":        gh_dir,
+    }
+
 def parse_git_credentials(account: str) -> tuple[str | None, str | None]:
     creds_path = os.path.expanduser(f"~/.config/gh-{account}/.git-credentials")
     if not os.path.exists(creds_path):
@@ -318,6 +350,29 @@ def jobs_page():
 def context_page():
     return render_template("context.html")
 
+@app.route("/accounts")
+def accounts_page():
+    return render_template("accounts.html")
+
+@app.route("/api/accounts/details")
+def api_accounts_details():
+    return jsonify([get_account_details(a) for a in get_accounts()])
+
+@app.route("/api/accounts/create", methods=["POST"])
+def api_accounts_create():
+    body    = request.get_json(force=True)
+    name    = (body.get("name") or "").strip().lower()
+    platform = body.get("platform", "github")
+    if not name or not re.match(r'^[a-z0-9][a-z0-9\-]*$', name):
+        return jsonify({"error": "Invalid account name (lowercase letters, numbers, hyphens only)"}), 400
+    home = os.path.expanduser("~")
+    os.makedirs(os.path.join(PROJECTS_BASE, name), exist_ok=True)
+    os.makedirs(os.path.join(home, f".claude-{name}"), exist_ok=True)
+    os.makedirs(os.path.join(home, ".config", f"gh-{name}"), exist_ok=True)
+    if platform == "gitlab":
+        os.makedirs(os.path.join(home, ".config", f"glab-{name}"), exist_ok=True)
+    return jsonify(get_account_details(name))
+
 @app.route("/api/context", methods=["GET"])
 def api_context_get():
     data = {"agent_quality_requirements": DEFAULT_AGENT_QUALITY_REQUIREMENTS,
@@ -411,7 +466,9 @@ def _run_inner():
     account           = request.form.get("account", "personal")
     project           = request.form.get("project", "").strip()
     model             = request.form.get("model", "deepseek-coder:6.7b")
+    senior_model      = request.form.get("senior_model", "").strip()
     agents            = request.form.get("agents", "2")
+    agent_timeout     = request.form.get("agent_timeout", "300")
     dry_run           = request.form.get("dry_run") == "on"
     no_pr             = request.form.get("no_pr") == "on"
 
@@ -449,7 +506,10 @@ def _run_inner():
 
     cmd = [os.path.expanduser("~/code-conductor/.venv/bin/python"), CONDUCTOR_PATH,
            "--source", source, "--project-dir", project_dir,
-           "--account", account, "--agents", agents]
+           "--account", account, "--agents", agents,
+           "--agent-timeout", agent_timeout]
+    if senior_model:
+        cmd.extend(["--senior-model", senior_model])
 
     # Only add --model if not in plan mode (plan mode is Claude-only, no local LLM)
     if mode != "plan":

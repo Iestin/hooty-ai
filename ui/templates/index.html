@@ -219,6 +219,7 @@
   <nav class="nav-links">
     <a href="/" class="nav-link active">New Job</a>
     <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/accounts" class="nav-link">Accounts</a>
     <a href="/context" class="nav-link">Context</a>
   </nav>
   <div class="header-actions">
@@ -309,9 +310,21 @@
         </select>
       </div>
 
+      <div class="field-group" id="senior-model-field">
+        <label>Senior model <span style="font-weight:normal;color:var(--text-mid)">(Claude fallback)</span></label>
+        <select name="senior_model" id="senior-model-select">
+          <option value="">None — use Claude only</option>
+        </select>
+      </div>
+
       <div class="field-group" id="agents-field">
         <label>Agents</label>
-        <input type="number" name="agents" id="agents-input" value="2" min="1" max="8">
+        <div style="display:flex;gap:12px;align-items:center">
+          <input type="number" name="agents" id="agents-input" value="2" min="1" max="8" style="width:80px">
+          <span style="font-family:var(--mono);font-size:11px;color:var(--text-dim)">timeout</span>
+          <input type="number" name="agent_timeout" value="300" min="60" max="1200" style="width:80px">
+          <span style="font-family:var(--mono);font-size:11px;color:var(--text-dim)">s</span>
+        </div>
       </div>
 
       <div class="divider"></div>
@@ -403,8 +416,10 @@
   // Load Ollama models dynamically
   fetch('/api/models').then(r => r.json()).then(models => {
     const sel = document.getElementById('model-select');
+    const seniorSel = document.getElementById('senior-model-select');
     const preferred = 'qwen3-coder:30b';
     const fallback = 'deepseek-coder:6.7b';
+
     if (models.length === 0) {
       sel.innerHTML = '<option value="' + fallback + '">' + fallback + '</option>';
     } else {
@@ -413,6 +428,13 @@
       ).join('');
       if (!sel.value) sel.options[0].selected = true;
     }
+
+    // Senior model — same list with a "None" option prepended
+    const seniorPreferred = 'qwen3-coder:30b';
+    seniorSel.innerHTML = '<option value="">None — use Claude only</option>' +
+      models.map(m =>
+        `<option value="${m}"${m === seniorPreferred ? ' selected' : ''}>${m}</option>`
+      ).join('');
   });
 
   // Load accounts and projects dynamically on page load
