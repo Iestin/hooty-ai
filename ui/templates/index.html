@@ -643,7 +643,13 @@
 
   function loadRepos(account) {
     cloneRepoWrap.innerHTML = '<div class="repo-loading">Loading repos...</div>';
-    fetch(`/api/repos/${encodeURIComponent(account)}`).then(r => r.json()).then(repos => {
+    fetch(`/api/repos/${encodeURIComponent(account)}`).then(r => r.json()).then(data => {
+      const repos = Array.isArray(data) ? data : [];
+      const err = data && data.error;
+      if (err) {
+        cloneRepoWrap.innerHTML = `<div class="repo-loading" style="color:var(--danger)">Error: ${err}</div>`;
+        return;
+      }
       if (!repos.length) {
         cloneRepoWrap.innerHTML = '<div class="repo-loading">No repos found — check credentials</div>';
         return;

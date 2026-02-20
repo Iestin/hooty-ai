@@ -80,7 +80,7 @@ def _read_gitlab_token(account: str) -> str | None:
                     return line.split("token:", 1)[1].strip().strip('"').strip("'")
     return os.environ.get("GITLAB_TOKEN")
 
-def get_github_repos(account: str) -> list[str]:
+def get_github_repos(account: str) -> tuple[list[str], str | None]:
     gh_creds = os.path.expanduser(f"~/.config/gh-{account}")
     try:
         result = subprocess.run(
@@ -90,13 +90,13 @@ def get_github_repos(account: str) -> list[str]:
                 "claude-base",
                 "gh", "repo", "list", "--json", "nameWithOwner", "--limit", "100"
             ],
-            capture_output=True, text=True, timeout=30
+            capture_output=True, text=True, timeout=60
         )
         if result.returncode == 0:
-            return [r["nameWithOwner"] for r in json.loads(result.stdout)]
-    except Exception:
-        pass
-    return []
+            return [r["nameWithOwner"] for r in json.loads(result.stdout)], None
+        return [], result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
+    except Exception as e:
+        return [], str(e)
 
 def get_gitlab_repos(account: str) -> list[str]:
     token = _read_gitlab_token(account)
@@ -281,7 +281,10 @@ def api_projects(account):
 def api_repos(account):
     platform = detect_platform(account)
     if platform == "github":
-        return jsonify(get_github_repos(account))
+        repos, err = get_github_repos(account)
+        if err:
+            return jsonify({"error": err}), 500
+        return jsonify(repos)
     elif platform == "gitlab":
         return jsonify(get_gitlab_repos(account))
     else:
@@ -290,7 +293,8 @@ def api_repos(account):
 # Legacy aliases kept for backwards compatibility
 @app.route("/api/github-repos")
 def api_github_repos():
-    return jsonify(get_github_repos("personal"))
+    repos, _ = get_github_repos("personal")
+    return jsonify(repos)
 
 @app.route("/api/bitbucket-repos")
 def api_bitbucket_repos():
