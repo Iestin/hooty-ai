@@ -1014,13 +1014,17 @@ def senior_commit(
         commit_msg = f"feat: {first_line}"
     commit_msg = commit_msg.strip().splitlines()[0]  # ensure single line
 
-    # Stage, commit, push
-    subprocess.run(["git", "add", "-A"], cwd=project_dir, check=True)
-    subprocess.run(["git", "commit", "-m", commit_msg], cwd=project_dir, check=True)
-    subprocess.run(
+    # Stage, commit, push — pass account env so git credential helper uses the right account
+    env = _build_env(account)
+    subprocess.run(["git", "add", "-A"], cwd=project_dir, env=env, check=True)
+    subprocess.run(["git", "commit", "-m", commit_msg], cwd=project_dir, env=env, check=True)
+    push_result = subprocess.run(
         ["git", "push", "-u", "origin", plan.branch_name],
-        cwd=project_dir, check=True
+        capture_output=True, text=True, cwd=project_dir, env=env,
     )
+    if push_result.returncode != 0:
+        log(f"  ✗ git push failed: {push_result.stderr.strip()}", RED)
+        return
     log(f"  ✓ Committed and pushed: {commit_msg}", GREEN)
 
     if no_pr:
@@ -1033,20 +1037,34 @@ def senior_commit(
     issue_ref = f"\n\nCloses #{task.github_issue_number}" if task.github_issue_number else ""
 
     if platform == "github":
-        env = _build_env(account)
-        subprocess.run(
-            ["gh", "pr", "create", "--title", title, "--body", body + issue_ref,
-             "--head", plan.branch_name],
-            cwd=project_dir, env=env
+        pr_result = subprocess.run(
+            ["gh", "pr", "create",
+             "--title", title,
+             "--body", body + issue_ref,
+             "--head", plan.branch_name,
+             "--base", "main"],
+            capture_output=True, text=True, cwd=project_dir, env=env,
         )
+        if pr_result.returncode == 0:
+            pr_url = pr_result.stdout.strip()
+            log(f"  ✓ PR created: {pr_url}", GREEN)
+        else:
+            log(f"  ✗ gh pr create failed: {pr_result.stderr.strip()}", RED)
     elif platform == "gitlab":
-        env = _build_env(account)
-        subprocess.run(
-            ["glab", "mr", "create", "--title", title, "--description", body + issue_ref,
-             "--source-branch", plan.branch_name, "--target-branch", "main"],
-            cwd=project_dir, env=env
+        mr_result = subprocess.run(
+            ["glab", "mr", "create",
+             "--title", title,
+             "--description", body + issue_ref,
+             "--source-branch", plan.branch_name,
+             "--target-branch", "main"],
+            capture_output=True, text=True, cwd=project_dir, env=env,
         )
-    log("  ✓ PR/MR created", GREEN)
+        if mr_result.returncode == 0:
+            log(f"  ✓ MR created: {mr_result.stdout.strip()}", GREEN)
+        else:
+            log(f"  ✗ glab mr create failed: {mr_result.stderr.strip()}", RED)
+    else:
+        log("  ℹ Bitbucket PR creation not automated — open one manually in the web UI.", YELLOW)
 
 
 def extract_json(text: str) -> Optional[dict | list]:
