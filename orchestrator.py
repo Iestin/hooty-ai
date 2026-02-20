@@ -670,6 +670,20 @@ def _build_env(account: str) -> dict:
     env = os.environ.copy()
     home = Path.home()
 
+    # Augment PATH so Node, npm-global, Homebrew, and local bins are reachable
+    # even when launched from a minimal-PATH environment (LaunchAgent, systemd, etc.)
+    extra_paths = [
+        str(home / ".npm-global" / "bin"),
+        str(home / ".local" / "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ]
+    current_path = env.get("PATH", "")
+    env["PATH"] = ":".join(p for p in extra_paths if p not in current_path.split(":")) \
+                  + (":" + current_path if current_path else "")
+
     env["CLAUDE_CONFIG_DIR"] = str(home / f".claude-{account}")
     env["GH_CONFIG_DIR"]     = str(home / ".config" / f"gh-{account}")
 
