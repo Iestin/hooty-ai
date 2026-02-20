@@ -24,12 +24,12 @@ CONDUCTOR_PATH = os.path.expanduser("~/code-conductor/orchestrator.py")
 PROJECTS_BASE = os.path.expanduser("~/projects")
 RUNS_DIR = os.path.expanduser("~/code-conductor/runs")
 
-# Resolve docker path at startup — LaunchAgent/systemd environments have minimal PATH
-_DOCKER = (
-    shutil.which("docker") or
-    next((p for p in ["/usr/local/bin/docker", "/usr/bin/docker", "/opt/homebrew/bin/docker"]
-          if os.path.isfile(p)), "docker")
-)
+# Resolve binary paths at startup — LaunchAgent/systemd environments have minimal PATH
+def _find(name, *fallbacks):
+    return shutil.which(name) or next((p for p in fallbacks if os.path.isfile(p)), name)
+
+_DOCKER = _find("docker", "/usr/local/bin/docker", "/usr/bin/docker", "/opt/homebrew/bin/docker")
+_TMUX   = _find("tmux",   "/usr/local/bin/tmux",   "/usr/bin/tmux",   "/opt/homebrew/bin/tmux")
 
 MODELS = [
     "deepseek-coder:6.7b",
@@ -158,7 +158,7 @@ def tmux_session_name(job_id):
 def is_job_running(job_id):
     """Check if a job's tmux session is alive."""
     result = subprocess.run(
-        ["tmux", "has-session", "-t", tmux_session_name(job_id)],
+        [_TMUX, "has-session", "-t", tmux_session_name(job_id)],
         capture_output=True
     )
     return result.returncode == 0
@@ -310,6 +310,12 @@ def api_bitbucket_repos():
 
 @app.route("/run", methods=["POST"])
 def run():
+    try:
+        return _run_inner()
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+def _run_inner():
     mode              = request.form.get("mode", "task")
     source_type       = request.form.get("source_type", "prompt")
     prompt            = request.form.get("prompt", "").strip()
@@ -393,7 +399,7 @@ def run():
 
     # Launch in tmux (detached)
     subprocess.run(
-        ["tmux", "new-session", "-d", "-s", session, "bash", "-c", shell_cmd],
+        [_TMUX, "new-session", "-d", "-s", session, "bash", "-c", shell_cmd],
         capture_output=True
     )
 
@@ -473,7 +479,7 @@ def api_job_stop(job_id):
         return jsonify({"ok": False, "error": "Job is not running"})
 
     # Kill the tmux session
-    subprocess.run(["tmux", "kill-session", "-t", tmux_session_name(job_id)], capture_output=True)
+    subprocess.run([_TMUX, "kill-session", "-t", tmux_session_name(job_id)], capture_output=True)
 
     # Append sentinel to log so streaming clients finish cleanly
     job = get_job(job_id)
