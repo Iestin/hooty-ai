@@ -1068,7 +1068,7 @@ def extract_json(text: str) -> Optional[dict | list]:
 
 # ── Phase 1: Planning ────────────────────────────────────────────────
 
-def build_planning_prompt(task: TaskSource, project_dir: Path, max_agents: int) -> str:
+def build_planning_prompt(task: TaskSource, project_dir: Path, max_agents: int, wip_diff: str = "") -> str:
     claude_md = project_dir / "CLAUDE.md"
     project_context = claude_md.read_text() if claude_md.exists() else "(No CLAUDE.md found)"
 
@@ -1082,6 +1082,17 @@ def build_planning_prompt(task: TaskSource, project_dir: Path, max_agents: int) 
     except Exception:
         file_tree = "(could not read directory)"
 
+    wip_section = ""
+    if wip_diff:
+        wip_section = textwrap.dedent(f"""
+        ## Work Already in Progress
+        The following changes were already in the working tree before this run started.
+        When planning subtasks, account for this existing work — do not redo it.
+        ```diff
+        {wip_diff}
+        ```
+        """).strip()
+
     return textwrap.dedent(f"""
         You are a senior software architect. Analyse the task below and produce a
         structured execution plan. You must respond with ONLY a JSON object — no
@@ -1092,6 +1103,8 @@ def build_planning_prompt(task: TaskSource, project_dir: Path, max_agents: int) 
 
         ## Project Files
         {file_tree}
+
+        {wip_section}
 
         ## Task
         {task.description}
@@ -1169,7 +1182,7 @@ def check_no_overlap(plan: Plan) -> list[str]:
 
 # ── Phase 2: Agent execution (Ollama) ────────────────────────────────
 
-def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: str) -> str:
+def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: str, wip_diff: str = "") -> str:
     context_blocks = []
     for rel_path in subtask.files_to_read:
         full_path = project_dir / rel_path
@@ -1184,6 +1197,17 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
 
     claude_md = project_dir / "CLAUDE.md"
     project_standards = claude_md.read_text()[:3000] if claude_md.exists() else "(No project standards found)"
+
+    wip_section = ""
+    if wip_diff:
+        wip_section = textwrap.dedent(f"""
+        ## Work Already in Progress
+        These changes existed in the working tree before this run. Build on them — do not
+        undo or duplicate this work. Your output must be compatible with these changes.
+        ```diff
+        {wip_diff[:4000]}
+        ```
+        """).strip()
 
     return textwrap.dedent(f"""
         You are an expert software developer. Complete the subtask below precisely.
@@ -1204,6 +1228,8 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
 
         ## Existing Code Context
         {context_str}
+
+        {wip_section}
 
         ## Code Quality Requirements
         You MUST meet all of these — code that fails any of them will be rejected:
@@ -1301,13 +1327,14 @@ async def run_agent(
     model: str,
     client: httpx.AsyncClient,
     agent_timeout: int = AGENT_TIMEOUT,
+    wip_diff: str = "",
 ) -> Subtask:
     for attempt in range(MAX_RETRIES + 1):
         if attempt > 0:
             log(f"  ↺ Retrying subtask {subtask.id} (attempt {attempt + 1})...", YELLOW)
             subtask.retries += 1
 
-        prompt = build_agent_prompt(subtask, project_dir, task_description)
+        prompt = build_agent_prompt(subtask, project_dir, task_description, wip_diff=wip_diff)
         if attempt > 0:
             example_path = subtask.files_to_write[0] if subtask.files_to_write else "src/example.ts"
             files_list = "\n".join(f"  - {f}" for f in subtask.files_to_write)
@@ -1394,6 +1421,7 @@ async def run_all_agents(
     model: str,
     max_agents: int,
     agent_timeout: int = AGENT_TIMEOUT,
+    wip_diff: str = "",
 ) -> list[Subtask]:
     agent_subtasks = [s for s in plan.subtasks if s.complexity != "complex"]
     log(f"Running {len(agent_subtasks)} agent(s) (max parallel: {max_agents}, timeout: {agent_timeout}s)...", BOLD)
@@ -1402,7 +1430,7 @@ async def run_all_agents(
 
     async def bounded_agent(subtask: Subtask, client: httpx.AsyncClient) -> Subtask:
         async with semaphore:
-            return await run_agent(subtask, project_dir, task.description, model, client, agent_timeout)
+            return await run_agent(subtask, project_dir, task.description, model, client, agent_timeout, wip_diff=wip_diff)
 
     async with httpx.AsyncClient() as client:
         # Verify Ollama is reachable
@@ -1572,21 +1600,45 @@ def build_commit_prompt(
 
 # ── Git helpers ──────────────────────────────────────────────────────
 
-def git_ensure_clean(project_dir: Path) -> None:
-    """Verify the working tree has no uncommitted modifications before creating a branch.
-    Untracked files (status '??') are ignored — they don't affect branching."""
+def get_wip_diff(project_dir: Path) -> str:
+    """
+    Check for uncommitted changes.
+    - If the repo is in a broken state (merge conflict, rebase), exits immediately.
+    - If there are modified/added/deleted files, logs a notice and returns their diff
+      so agents can build on the existing work rather than ignore it.
+    - Untracked files (??) are ignored.
+    - Returns an empty string if the working tree is clean.
+
+    Note: git checkout -b carries uncommitted changes to the new branch automatically,
+    so no stashing is needed — we just capture the diff for prompt context.
+    """
+    git_dir = project_dir / ".git"
+    if isinstance(git_dir, Path):
+        if (git_dir / "MERGE_HEAD").exists():
+            log("ERROR: Repo is in a merge conflict state. Resolve it before running.", RED)
+            sys.exit(1)
+        if (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists():
+            log("ERROR: Repo is in a rebase state. Finish or abort it before running.", RED)
+            sys.exit(1)
+
     result = subprocess.run(
         ["git", "status", "--porcelain"],
         capture_output=True, text=True, cwd=project_dir
     )
     dirty = [l for l in result.stdout.splitlines() if not l.startswith("??")]
-    if dirty:
-        log("ERROR: Working tree has uncommitted changes.", RED)
-        log("  Commit or stash your changes before running the orchestrator.", YELLOW)
-        log("  Dirty files:", YELLOW)
-        for line in dirty[:10]:
-            log(f"    {line}", YELLOW)
-        sys.exit(1)
+    if not dirty:
+        return ""
+
+    log(f"  ⚠ Working tree has {len(dirty)} uncommitted file(s) — carrying into branch:", YELLOW)
+    for line in dirty[:10]:
+        log(f"    {line}", YELLOW)
+    log("  → Agents will be given this diff as context so they build on existing work.", YELLOW)
+
+    diff_result = subprocess.run(
+        ["git", "diff", "HEAD"],
+        capture_output=True, text=True, cwd=project_dir
+    )
+    return diff_result.stdout[:6000]
 
 
 def git_create_branch(branch_name: str, project_dir: Path) -> bool:
@@ -1688,7 +1740,11 @@ def main() -> None:
     # ── Step 2: Plan ─────────────────────────────────────────────────
     log_phase("STEP 2 / 5 — Planning (Claude)")
 
-    planning_prompt = build_planning_prompt(task, project_dir, args.agents)
+    # Capture any uncommitted changes now — they'll carry to the new branch automatically
+    # and are injected into planning + agent prompts so agents build on them.
+    wip_diff = get_wip_diff(project_dir)
+
+    planning_prompt = build_planning_prompt(task, project_dir, args.agents, wip_diff=wip_diff)
     plan_output = run_claude(planning_prompt, project_dir, args.account, label="Claude Planner")
 
     if not plan_output and args.senior_model:
@@ -1731,9 +1787,8 @@ def main() -> None:
         log(f"\nDry run complete. Exiting without execution.", YELLOW)
         return
 
-    # ── Step 3: Verify clean tree and create branch ──────────────────
+    # ── Step 3: Create branch ────────────────────────────────────────
     log_phase("STEP 3 / 5 — Creating Branch")
-    git_ensure_clean(project_dir)
     base_sha_result = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=project_dir
     )
@@ -1744,7 +1799,7 @@ def main() -> None:
     # ── Step 4: Run agents ───────────────────────────────────────────
     log_phase("STEP 4 / 5 — Running Local LLM Agents")
     completed_subtasks = asyncio.run(
-        run_all_agents(plan, project_dir, task, args.model, args.agents, args.agent_timeout)
+        run_all_agents(plan, project_dir, task, args.model, args.agents, args.agent_timeout, wip_diff=wip_diff)
     )
 
     done_count   = sum(1 for s in completed_subtasks if s.status == "done")
