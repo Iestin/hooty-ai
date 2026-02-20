@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orchestrator — Context</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0d0d0d;
+    --panel: #141414;
+    --border: #2a2a2a;
+    --accent: #00ff9d;
+    --accent-dim: #00ff9d22;
+    --text: #e8e8e8;
+    --text-dim: #666;
+    --text-mid: #999;
+    --danger: #ff4d4d;
+    --warn: #ffb347;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    height: 56px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .logo { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.08em; }
+  .logo-dot {
+    display: inline-block; width: 8px; height: 8px;
+    background: var(--accent); border-radius: 50%; margin-right: 10px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .nav-links { display: flex; gap: 4px; margin-left: 32px; }
+  .nav-link {
+    font-family: var(--mono); font-size: 12px; color: var(--text-dim);
+    text-decoration: none; padding: 6px 14px; border-radius: 4px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .nav-link:hover { color: var(--text); background: var(--border); }
+  .nav-link.active { color: var(--accent); background: var(--accent-dim); }
+
+  /* ── Content ── */
+  .content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 24px;
+    gap: 24px;
+  }
+
+  .page-header {
+    width: 720px; max-width: 100%;
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  }
+  .page-title { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--text); }
+  .page-subtitle { font-size: 12px; color: var(--text-dim); }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 28px;
+    width: 720px; max-width: 100%;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  .card-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .card-title { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); }
+  .card-desc { font-size: 12px; color: var(--text-mid); margin-top: 4px; line-height: 1.5; }
+
+  .reset-btn {
+    background: none; border: 1px solid var(--border);
+    color: var(--text-dim); font-family: var(--mono); font-size: 11px;
+    padding: 5px 12px; border-radius: 3px; cursor: pointer; white-space: nowrap;
+    transition: border-color 0.15s, color 0.15s; flex-shrink: 0;
+  }
+  .reset-btn:hover { border-color: var(--warn); color: var(--warn); }
+
+  textarea {
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); font-family: var(--mono); font-size: 12px;
+    padding: 12px 14px; border-radius: 4px; width: 100%;
+    outline: none; transition: border-color 0.15s;
+    resize: vertical; min-height: 220px; line-height: 1.6;
+  }
+  textarea:focus { border-color: var(--accent); }
+
+  /* ── Save bar ── */
+  .save-bar {
+    width: 720px; max-width: 100%;
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .save-btn {
+    background: var(--accent); color: #000; border: none;
+    font-family: var(--mono); font-size: 13px; font-weight: 600;
+    letter-spacing: 0.05em; padding: 11px 32px; border-radius: 4px;
+    cursor: pointer; transition: opacity 0.15s;
+  }
+  .save-btn:hover { opacity: 0.9; }
+  .save-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status-msg {
+    font-family: var(--mono); font-size: 12px;
+    color: var(--text-dim); opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .status-msg.visible { opacity: 1; }
+  .status-msg.ok { color: var(--accent); }
+  .status-msg.err { color: var(--danger); }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #444; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo-dot"></span>
+  <span class="logo">Code Conductor</span>
+  <nav class="nav-links">
+    <a href="/" class="nav-link">New Job</a>
+    <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/context" class="nav-link active">Context</a>
+  </nav>
+</header>
+
+<div class="content">
+
+  <div class="page-header">
+    <div>
+      <div class="page-title">Prompt Context</div>
+      <div class="page-subtitle">Customise the instructions sent to local LLM agents and Claude Code.</div>
+    </div>
+  </div>
+
+  <!-- Local LLM agents -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Local LLM Agent — Quality Requirements</div>
+        <div class="card-desc">
+          Injected into every agent prompt under "Code Quality Requirements".<br>
+          Agents must satisfy these before Claude reviews their output.
+        </div>
+      </div>
+      <button class="reset-btn" id="reset-agent">Reset to default</button>
+    </div>
+    <textarea id="agent-quality" spellcheck="false"></textarea>
+  </div>
+
+  <!-- Claude review -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Claude Code — Review Instructions</div>
+        <div class="card-desc">
+          Injected into the review prompt under "Your Instructions".<br>
+          Controls what Claude is and isn't allowed to change in the agent output.
+        </div>
+      </div>
+      <button class="reset-btn" id="reset-review">Reset to default</button>
+    </div>
+    <textarea id="review-instructions" spellcheck="false"></textarea>
+  </div>
+
+  <div class="save-bar">
+    <button class="save-btn" id="save-btn">Save</button>
+    <span class="status-msg" id="status-msg"></span>
+  </div>
+
+</div>
+
+<script>
+  let defaults = {};
+
+  async function load() {
+    const resp = await fetch('/api/context');
+    const data = await resp.json();
+    document.getElementById('agent-quality').value = data.agent_quality_requirements;
+    document.getElementById('review-instructions').value = data.review_instructions;
+  }
+
+  function showStatus(msg, type) {
+    const el = document.getElementById('status-msg');
+    el.textContent = msg;
+    el.className = 'status-msg visible ' + type;
+    setTimeout(() => el.classList.remove('visible'), 3000);
+  }
+
+  document.getElementById('save-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('save-btn');
+    btn.disabled = true;
+    try {
+      const resp = await fetch('/api/context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          agent_quality_requirements: document.getElementById('agent-quality').value,
+          review_instructions: document.getElementById('review-instructions').value,
+        }),
+      });
+      const data = await resp.json();
+      if (data.ok) showStatus('Saved.', 'ok');
+      else showStatus('Save failed.', 'err');
+    } catch (e) {
+      showStatus('Save failed.', 'err');
+    }
+    btn.disabled = false;
+  });
+
+  document.getElementById('reset-agent').addEventListener('click', async () => {
+    if (!confirm('Reset agent quality requirements to default?')) return;
+    const resp = await fetch('/api/context/reset', { method: 'POST' });
+    const data = await resp.json();
+    document.getElementById('agent-quality').value = data.agent_quality_requirements;
+    showStatus('Reset to default.', 'ok');
+  });
+
+  document.getElementById('reset-review').addEventListener('click', async () => {
+    if (!confirm('Reset review instructions to default?')) return;
+    const resp = await fetch('/api/context/reset', { method: 'POST' });
+    const data = await resp.json();
+    document.getElementById('review-instructions').value = data.review_instructions;
+    showStatus('Reset to default.', 'ok');
+  });
+
+  load();
+</script>
+</body>
+</html>

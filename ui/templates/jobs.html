@@ -223,10 +223,11 @@
 
 <header>
   <span class="logo-dot"></span>
-  <span class="logo">ORCHESTRATOR</span>
+  <span class="logo">Code Conductor</span>
   <nav class="nav-links">
     <a href="/" class="nav-link">New Job</a>
     <a href="/jobs" class="nav-link active">Jobs</a>
+    <a href="/context" class="nav-link">Context</a>
   </nav>
 </header>
 
@@ -404,10 +405,11 @@
     const consoleEl = document.getElementById('console');
     consoleEl.innerHTML = '';
 
-    // Fetch job info for title
+    // Fetch job info for title and status
+    let job = null;
     try {
       const resp = await fetch('/api/jobs/' + jobId);
-      const job = await resp.json();
+      job = await resp.json();
       document.getElementById('detail-title').textContent =
         `${job.project || '?'} — ${job.source_summary || ''}`;
 
@@ -418,7 +420,33 @@
       removeBtn.style.display = job.status !== 'running' ? '' : 'none';
     } catch(e) {}
 
-    // Stream console output
+    function printHeader(j) {
+      colorize(`Job: ${jobId}  |  Project: ${j.project || '?'}  |  ${j.source_summary || ''}`, consoleEl);
+      colorize('─'.repeat(60), consoleEl);
+    }
+
+    if (job && job.status !== 'running') {
+      // Completed job — load saved log directly, no streaming needed
+      try {
+        printHeader(job);
+        const resp = await fetch('/api/jobs/' + jobId + '/log');
+        const text = await resp.text();
+        for (const line of text.split('\n')) {
+          if (line.startsWith('EXIT:')) {
+            const code = line.split(':')[1];
+            colorize('─'.repeat(60), consoleEl);
+            colorize(`Process exited with code ${code}`, consoleEl);
+          } else {
+            colorize(line, consoleEl);
+          }
+        }
+      } catch(e) {
+        colorize('ERROR: Could not load log', consoleEl);
+      }
+      return;
+    }
+
+    // Running job — stream live output
     try {
       const sseResp = await fetch('/api/jobs/' + jobId + '/stream');
       const reader = sseResp.body.getReader();

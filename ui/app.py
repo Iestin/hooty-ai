@@ -23,6 +23,46 @@ app = Flask(__name__)
 CONDUCTOR_PATH = os.path.expanduser("~/code-conductor/orchestrator.py")
 PROJECTS_BASE = os.path.expanduser("~/projects")
 RUNS_DIR = os.path.expanduser("~/code-conductor/runs")
+CONTEXT_FILE = os.path.expanduser("~/code-conductor/prompt_context.json")
+
+DEFAULT_AGENT_QUALITY_REQUIREMENTS = """\
+1. CORRECTNESS — The code must work completely. No placeholders, no TODO stubs,
+   no "implement later" comments. Every function must have a real implementation.
+
+2. EFFICIENCY — Use appropriate data structures and algorithms. Avoid O(n²) when
+   O(n) is straightforward. Don't make redundant calls or hold unnecessary state.
+
+3. LANGUAGE STANDARDS — Write idiomatic code for the language. Use the standard
+   library where it fits. Follow naming conventions (e.g. snake_case in Python,
+   camelCase in JS). Use language features correctly (error handling, typing, etc).
+
+4. READABILITY — Use clear variable and function names. Keep functions focused.
+   Add a comment only where the intent is not obvious from the code itself.
+
+5. CONSISTENCY — Match the patterns, naming, and style of the existing code shown
+   in the context above exactly. A reviewer should not be able to tell which files
+   you wrote vs which already existed.\
+"""
+
+DEFAULT_REVIEW_INSTRUCTIONS = """\
+1. Implement any failed subtasks and all reserved tasks listed above.
+2. Run the test suite if one exists. Fix any failures.
+3. Review the diff and make ONLY the following categories of fix:
+   - Actual bugs (wrong logic, off-by-one errors, null/undefined handling, etc.)
+   - Syntax errors or code that will not run
+   - Security vulnerabilities (injection, unvalidated input, exposed secrets, etc.)
+   - Broken integration points (wrong function signature, missing import, etc.)
+   - Genuine inefficiency that will cause real performance problems at scale
+   - Code that does not satisfy the original task requirements
+4. Do NOT touch code that is merely different from how you would write it.
+   If the agent's code is correct and readable, leave it alone.
+5. Do NOT refactor, rename, restructure, or add abstractions unless they are
+   required to fix one of the problems listed above.
+6. Do NOT add comments, docstrings, or type hints to agent-written code.
+7. Do NOT commit yet. Just make the code correct and complete.
+
+When done, output a brief summary of only what you actually changed and why.\
+"""
 
 # Resolve binary paths at startup — LaunchAgent/systemd environments have minimal PATH
 def _find(name, *fallbacks):
@@ -274,6 +314,51 @@ def index():
 def jobs_page():
     return render_template("jobs.html")
 
+@app.route("/context")
+def context_page():
+    return render_template("context.html")
+
+@app.route("/api/context", methods=["GET"])
+def api_context_get():
+    data = {"agent_quality_requirements": DEFAULT_AGENT_QUALITY_REQUIREMENTS,
+            "review_instructions": DEFAULT_REVIEW_INSTRUCTIONS}
+    if os.path.exists(CONTEXT_FILE):
+        try:
+            saved = json.loads(open(CONTEXT_FILE).read())
+            data["agent_quality_requirements"] = saved.get("agent_quality_requirements", data["agent_quality_requirements"])
+            data["review_instructions"] = saved.get("review_instructions", data["review_instructions"])
+        except Exception:
+            pass
+    return jsonify(data)
+
+@app.route("/api/context", methods=["POST"])
+def api_context_save():
+    body = request.get_json(force=True)
+    with open(CONTEXT_FILE, "w") as f:
+        json.dump({
+            "agent_quality_requirements": body.get("agent_quality_requirements", DEFAULT_AGENT_QUALITY_REQUIREMENTS),
+            "review_instructions": body.get("review_instructions", DEFAULT_REVIEW_INSTRUCTIONS),
+        }, f, indent=2)
+    return jsonify({"ok": True})
+
+@app.route("/api/context/reset", methods=["POST"])
+def api_context_reset():
+    defaults = {"agent_quality_requirements": DEFAULT_AGENT_QUALITY_REQUIREMENTS,
+                "review_instructions": DEFAULT_REVIEW_INSTRUCTIONS}
+    with open(CONTEXT_FILE, "w") as f:
+        json.dump(defaults, f, indent=2)
+    return jsonify(defaults)
+
+@app.route("/api/models")
+def api_models():
+    try:
+        with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=3) as resp:
+            data = json.loads(resp.read())
+        names = sorted(m["name"] for m in data.get("models", []))
+        return jsonify(names)
+    except Exception:
+        return jsonify([])
+
 @app.route("/api/accounts")
 def api_accounts():
     return jsonify([
@@ -320,6 +405,7 @@ def _run_inner():
     source_type       = request.form.get("source_type", "prompt")
     prompt            = request.form.get("prompt", "").strip()
     task_file         = request.form.get("task_file", "").strip()
+    github_issue_number = request.form.get("github_issue_number", "").strip()
     github_plan_prompt = request.form.get("github_plan_prompt", "").strip()
     plan_output       = request.form.get("plan_output", "github")
     account           = request.form.get("account", "personal")
@@ -347,7 +433,7 @@ def _run_inner():
     elif source_type == "file":
         source = f"file:{task_file}"
     else:
-        source = "github"
+        source = f"github:{github_issue_number}" if github_issue_number else "github"
 
     # Build a short summary of the source for display
     if mode == "plan":
@@ -357,7 +443,7 @@ def _run_inner():
     elif source_type == "file":
         source_summary = f"file: {task_file}"
     else:
-        source_summary = "github issue"
+        source_summary = f"github issue #{github_issue_number}" if github_issue_number else "github issue"
 
     project_dir = os.path.join(PROJECTS_BASE, account, project)
 
@@ -472,6 +558,19 @@ def api_job_stream(job_id):
     return Response(stream_with_context(generate()),
                     mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+@app.route("/api/jobs/<job_id>/log")
+def api_job_log(job_id):
+    job = get_job(job_id)
+    if not job:
+        return "Job not found", 404
+    log_path = job.get("log", "")
+    if not log_path or not os.path.exists(log_path):
+        return "Log not found", 404
+    with open(log_path, "r") as f:
+        content = f.read()
+    lines = [l for l in content.splitlines() if not l.startswith("__ORCH_DONE__")]
+    return "\n".join(lines), 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 @app.route("/api/jobs/<job_id>/stop", methods=["POST"])
 def api_job_stop(job_id):
@@ -686,4 +785,4 @@ def clone():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=7842, debug=False)
+    app.run(host="0.0.0.0", port=7842, debug=False, threaded=True)

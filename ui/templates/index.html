@@ -215,10 +215,11 @@
 
 <header>
   <span class="logo-dot"></span>
-  <span class="logo">ORCHESTRATOR</span>
+  <span class="logo">Code Conductor</span>
   <nav class="nav-links">
     <a href="/" class="nav-link active">New Job</a>
     <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/context" class="nav-link">Context</a>
   </nav>
   <div class="header-actions">
     <button class="header-btn" id="open-create">+ New Project</button>
@@ -262,9 +263,8 @@
         </div>
 
         <div id="panel-github" class="source-panel">
-          <p style="font-size:12px;color:var(--text-mid);font-family:var(--mono)">
-            Fetches the next open GitHub issue from the project's repo.
-          </p>
+          <label>Issue number <span style="font-weight:normal;color:var(--text-mid)">(optional — leave blank for next open issue)</span></label>
+          <input type="number" name="github_issue_number" id="github_issue_number" placeholder="e.g. 42" min="1" style="width:160px">
         </div>
       </div>
 
@@ -305,9 +305,7 @@
       <div class="field-group" id="model-field">
         <label>Model</label>
         <select name="model" id="model-select">
-          <option value="deepseek-coder:6.7b" selected>deepseek-coder:6.7b</option>
-          <option value="deepseek-coder-v2:16b-lite-instruct-q4_0">deepseek-coder-v2:16b-lite-instruct-q4_0</option>
-          <option value="codellama:7b">codellama:7b</option>
+          <option value="">Loading models...</option>
         </select>
       </div>
 
@@ -401,6 +399,21 @@
 <script>
   // ── All projects data from server ──
   const allProjects = {};
+
+  // Load Ollama models dynamically
+  fetch('/api/models').then(r => r.json()).then(models => {
+    const sel = document.getElementById('model-select');
+    const preferred = 'qwen3-coder:30b';
+    const fallback = 'deepseek-coder:6.7b';
+    if (models.length === 0) {
+      sel.innerHTML = '<option value="' + fallback + '">' + fallback + '</option>';
+    } else {
+      sel.innerHTML = models.map(m =>
+        `<option value="${m}"${m === preferred || (models.indexOf(m) === 0 && !models.includes(preferred)) ? ' selected' : ''}>${m}</option>`
+      ).join('');
+      if (!sel.value) sel.options[0].selected = true;
+    }
+  });
 
   // Load accounts and projects dynamically on page load
   fetch('/api/accounts').then(r => r.json()).then(accounts => {

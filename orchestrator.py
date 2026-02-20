@@ -62,6 +62,68 @@ CLAUDE_TIMEOUT = 600   # seconds to wait for a Claude Code subprocess
 AGENT_TIMEOUT  = 180   # seconds to wait for a single Ollama agent
 MAX_RETRIES    = 1     # how many times to retry a broken agent response
 
+CONTEXT_FILE = Path.home() / "code-conductor" / "prompt_context.json"
+
+DEFAULT_AGENT_QUALITY_REQUIREMENTS = """\
+1. CORRECTNESS — The code must work completely. No placeholders, no TODO stubs,
+   no "implement later" comments. Every function must have a real implementation.
+
+2. EFFICIENCY — Use appropriate data structures and algorithms. Avoid O(n²) when
+   O(n) is straightforward. Don't make redundant calls or hold unnecessary state.
+
+3. LANGUAGE STANDARDS — Write idiomatic code for the language. Use the standard
+   library where it fits. Follow naming conventions (e.g. snake_case in Python,
+   camelCase in JS). Use language features correctly (error handling, typing, etc).
+
+4. READABILITY — Use clear variable and function names. Keep functions focused.
+   Add a comment only where the intent is not obvious from the code itself.
+
+5. CONSISTENCY — Match the patterns, naming, and style of the existing code shown
+   in the context above exactly. A reviewer should not be able to tell which files
+   you wrote vs which already existed.\
+"""
+
+DEFAULT_REVIEW_INSTRUCTIONS = """\
+1. Implement any failed subtasks and all reserved tasks listed above.
+2. Run the test suite if one exists. Fix any failures.
+3. Review the diff and make ONLY the following categories of fix:
+   - Actual bugs (wrong logic, off-by-one errors, null/undefined handling, etc.)
+   - Syntax errors or code that will not run
+   - Security vulnerabilities (injection, unvalidated input, exposed secrets, etc.)
+   - Broken integration points (wrong function signature, missing import, etc.)
+   - Genuine inefficiency that will cause real performance problems at scale
+   - Code that does not satisfy the original task requirements
+4. Do NOT touch code that is merely different from how you would write it.
+   If the agent's code is correct and readable, leave it alone.
+5. Do NOT refactor, rename, restructure, or add abstractions unless they are
+   required to fix one of the problems listed above.
+6. Do NOT add comments, docstrings, or type hints to agent-written code.
+7. Do NOT commit yet. Just make the code correct and complete.
+
+When done, output a brief summary of only what you actually changed and why.\
+"""
+
+
+def load_prompt_context() -> dict:
+    """Load customised prompt sections from disk, falling back to defaults."""
+    if CONTEXT_FILE.exists():
+        try:
+            data = json.loads(CONTEXT_FILE.read_text())
+            return {
+                "agent_quality_requirements": data.get(
+                    "agent_quality_requirements", DEFAULT_AGENT_QUALITY_REQUIREMENTS
+                ),
+                "review_instructions": data.get(
+                    "review_instructions", DEFAULT_REVIEW_INSTRUCTIONS
+                ),
+            }
+        except Exception:
+            pass
+    return {
+        "agent_quality_requirements": DEFAULT_AGENT_QUALITY_REQUIREMENTS,
+        "review_instructions": DEFAULT_REVIEW_INSTRUCTIONS,
+    }
+
 # ── IMPORTANT: Claude Code CLI flags ──
 # These flags MUST match your installed version of Claude Code.
 # Run `claude --help` to verify. Update these if the flags differ.
@@ -251,9 +313,30 @@ def _mark_issue_in_progress(account: str, project_dir: Path, number: int) -> Non
     # Bitbucket: no issue CLI support — skip silently
 
 
-def resolve_github_task(project_dir: Path, account: str, repo: Optional[str] = None) -> TaskSource:
+def _close_issue(account: str, project_dir: Path, number: int, branch_name: str) -> None:
+    """Close an issue and remove the in-progress label (GitHub or GitLab)."""
+    platform = detect_platform(account)
+    msg = f"🤖 Code Conductor completed work on this issue. Branch: `{branch_name}`"
+
+    if platform == "github":
+        _docker_run(account, project_dir,
+            f"gh issue comment {number} --body {shlex.quote(msg)}")
+        _docker_run(account, project_dir,
+            f"gh issue edit {number} --remove-label in-progress 2>/dev/null || true")
+        _docker_run(account, project_dir,
+            f"gh issue close {number}")
+    elif platform == "gitlab":
+        _docker_run(account, project_dir,
+            f"glab issue note create {number} --message {shlex.quote(msg)}")
+        _docker_run(account, project_dir,
+            f"glab issue close {number}")
+    # Bitbucket: no issue CLI support — skip silently
+
+
+def resolve_github_task(project_dir: Path, account: str, repo: Optional[str] = None, issue_number: Optional[int] = None) -> TaskSource:
     """
-    Fetch the next open issue and mark it in progress.
+    Fetch a GitHub/GitLab issue and mark it in progress.
+    If issue_number is given, fetch that specific issue; otherwise fetch the next open one.
     Platform-aware: works with GitHub (gh) and GitLab (glab).
     Requires credentials configured and a cloned repo in project_dir.
     """
@@ -264,27 +347,31 @@ def resolve_github_task(project_dir: Path, account: str, repo: Optional[str] = N
         log("  Use --source prompt:\"...\" or --source file:path instead.", YELLOW)
         sys.exit(1)
 
-    log(f"Fetching next {platform.capitalize()} issue...", BLUE)
+    if issue_number is not None:
+        log(f"Fetching {platform.capitalize()} issue #{issue_number}...", BLUE)
+        issue = _fetch_issue_details(account, project_dir, issue_number)
+    else:
+        log(f"Fetching next {platform.capitalize()} issue...", BLUE)
 
-    if platform == "github":
-        fetch_cmd = "gh issue list --state open --limit 1 --json number,title,body,url --jq '.[0]'"
-    else:  # gitlab
-        # glab outputs a JSON array; we grab the first element via python
-        fetch_cmd = ("glab issue list --state opened --per-page 1 --output json "
-                     "| python3 -c \"import json,sys; d=json.load(sys.stdin); print(json.dumps(d[0] if d else {}))\"")
+        if platform == "github":
+            fetch_cmd = "gh issue list --state open --limit 1 --json number,title,body,url --jq '.[0]'"
+        else:  # gitlab
+            # glab outputs a JSON array; we grab the first element via python
+            fetch_cmd = ("glab issue list --state opened --per-page 1 --output json "
+                         "| python3 -c \"import json,sys; d=json.load(sys.stdin); print(json.dumps(d[0] if d else {}))\"")
 
-    result = _docker_run(account, project_dir, fetch_cmd)
-    if result.returncode != 0 or not result.stdout.strip() or result.stdout.strip() in ("{}", "null"):
-        log(f"ERROR: Could not fetch {platform.capitalize()} issues.", RED)
-        log(result.stderr, YELLOW)
-        sys.exit(1)
+        result = _docker_run(account, project_dir, fetch_cmd)
+        if result.returncode != 0 or not result.stdout.strip() or result.stdout.strip() in ("{}", "null"):
+            log(f"ERROR: Could not fetch {platform.capitalize()} issues.", RED)
+            log(result.stderr, YELLOW)
+            sys.exit(1)
 
-    try:
-        raw = json.loads(result.stdout.strip())
-        issue = _normalize_issue(raw, platform)
-    except (json.JSONDecodeError, KeyError):
-        log("ERROR: Could not parse issue response.", RED)
-        sys.exit(1)
+        try:
+            raw = json.loads(result.stdout.strip())
+            issue = _normalize_issue(raw, platform)
+        except (json.JSONDecodeError, KeyError):
+            log("ERROR: Could not parse issue response.", RED)
+            sys.exit(1)
 
     number = issue["number"]
     title  = issue["title"]
@@ -936,8 +1023,16 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
     context_str = "\n\n".join(context_blocks) if context_blocks else "(no context files)"
     files_to_create = "\n".join(f"  - {f}" for f in subtask.files_to_write)
 
+    claude_md = project_dir / "CLAUDE.md"
+    project_standards = claude_md.read_text()[:3000] if claude_md.exists() else "(No project standards found)"
+
     return textwrap.dedent(f"""
         You are an expert software developer. Complete the subtask below precisely.
+        Your code will be reviewed by a senior engineer. Write it as if it is going
+        straight to production — no cleanup pass is expected.
+
+        ## Project Standards
+        {project_standards}
 
         ## Overall Task Context
         {task_description}
@@ -951,9 +1046,12 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
         ## Existing Code Context
         {context_str}
 
-        ## Rules
-        - Write complete, working code. No placeholders or TODO stubs.
-        - Match the style and patterns of the existing code shown above.
+        ## Code Quality Requirements
+        You MUST meet all of these — code that fails any of them will be rejected:
+
+        {load_prompt_context()["agent_quality_requirements"]}
+
+        ## Output Rules
         - For EACH file you must produce, output it in a fenced code block.
           The FIRST LINE of each code block MUST be a special file marker
           in this exact format (including the square brackets):
@@ -970,37 +1068,59 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
 
 def extract_files_from_agent_output(output: str, expected_files: list[str]) -> dict[str, str]:
     """
-    Extract files from agent output using [FILE: path] markers.
-    Falls back to matching expected filenames if markers aren't found.
+    Extract files from agent output, trying multiple marker formats in order.
     """
     files: dict[str, str] = {}
 
-    # Primary: look for [FILE: path] markers
-    pattern = re.compile(r"```(?:\w+)?\n\[FILE:\s*(.+?)\]\n(.*?)```", re.DOTALL)
-    for match in pattern.finditer(output):
-        filename = match.group(1).strip()
-        content = match.group(2).strip()
-        files[filename] = content
-
+    # Strategy 1: [FILE: path] as first line inside the fence (canonical format)
+    #   ```ts
+    #   [FILE: src/foo.ts]
+    #   <content>
+    #   ```
+    for m in re.finditer(r"```(?:\w+)?\n\[FILE:\s*(.+?)\]\n(.*?)```", output, re.DOTALL):
+        files[m.group(1).strip()] = m.group(2).strip()
     if files:
         return files
 
-    # Fallback: try to match code blocks against expected filenames
-    block_pattern = re.compile(r"```(?:\w+)?\n(.*?)```", re.DOTALL)
+    # Strategy 2: [FILE: path] on a line *before* the opening fence
+    #   [FILE: src/foo.ts]
+    #   ```ts
+    #   <content>
+    #   ```
+    for m in re.finditer(r"\[FILE:\s*(.+?)\]\s*\n```(?:\w+)?\n(.*?)```", output, re.DOTALL):
+        files[m.group(1).strip()] = m.group(2).strip()
+    if files:
+        return files
 
-    for match in block_pattern.finditer(output):
-        content = match.group(1)
-        lines = content.splitlines()
+    # Strategy 3: comment-style marker as first line inside fence
+    #   ```ts
+    #   // [FILE: src/foo.ts]   or   # [FILE: src/foo.ts]
+    #   <content>
+    #   ```
+    for m in re.finditer(r"```(?:\w+)?\n(?://|#)\s*\[FILE:\s*(.+?)\]\n(.*?)```", output, re.DOTALL):
+        files[m.group(1).strip()] = m.group(2).strip()
+    if files:
+        return files
+
+    # Strategy 4: first line of a code block matches an expected filename or its basename
+    blocks = list(re.finditer(r"```(?:\w+)?\n(.*?)```", output, re.DOTALL))
+    for m in blocks:
+        lines = m.group(1).splitlines()
         if not lines:
             continue
-
         first_line = lines[0].strip()
-        # Check if first line contains a recognisable path
         for exp_path in expected_files:
             if exp_path in first_line or Path(exp_path).name in first_line:
-                file_content = "\n".join(lines[1:]).strip()
-                files[exp_path] = file_content
+                files[exp_path] = "\n".join(lines[1:]).strip()
                 break
+    if files:
+        return files
+
+    # Strategy 5: exactly one expected file and one code block — unambiguous match
+    if len(expected_files) == 1 and len(blocks) == 1:
+        content = blocks[0].group(1).strip()
+        if content:
+            files[expected_files[0]] = content
 
     return files
 
@@ -1028,8 +1148,29 @@ async def run_agent(
             subtask.retries += 1
 
         prompt = build_agent_prompt(subtask, project_dir, task_description)
-        if attempt > 0 and subtask.output:
-            prompt += f"\n\n## Previous Attempt Had Errors\nYour previous output had issues. Please fix them.\nPrevious output:\n{subtask.output[:1000]}"
+        if attempt > 0:
+            example_path = subtask.files_to_write[0] if subtask.files_to_write else "src/example.ts"
+            files_list = "\n".join(f"  - {f}" for f in subtask.files_to_write)
+            prompt += textwrap.dedent(f"""
+
+                ## RETRY — Output Format Error
+
+                Your previous response was rejected because it did not contain the required
+                [FILE: path] markers. This is the ONLY accepted format:
+
+                ```typescript
+                [FILE: {example_path}]
+                <full file content here>
+                ```
+
+                Files you MUST produce (one code block each):
+                {files_list}
+
+                Rules:
+                - The [FILE: path] line must be the FIRST line inside the code fence.
+                - Output ONLY code blocks. No prose, no explanation.
+                - Do not skip any file.
+            """).rstrip()
 
         log(f"  → Agent {subtask.id}: {subtask.description[:60]}...", BLUE)
         subtask.status = "running"
@@ -1152,6 +1293,28 @@ def get_git_diff(project_dir: Path) -> str:
     return result.stdout[:8000]
 
 
+def count_diff_lines(project_dir: Path, from_ref: Optional[str] = None) -> tuple[int, int]:
+    """
+    Return (added, deleted) line counts for changes since from_ref.
+    If from_ref is None, counts uncommitted changes against HEAD.
+    """
+    if from_ref:
+        cmd = ["git", "diff", "--numstat", f"{from_ref}..HEAD"]
+    else:
+        cmd = ["git", "diff", "--numstat", "HEAD"]
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=project_dir)
+    added = deleted = 0
+    for line in result.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            try:
+                added += int(parts[0])
+                deleted += int(parts[1])
+            except ValueError:
+                pass  # binary files show '-' — skip
+    return added, deleted
+
+
 def build_review_prompt(
     task: TaskSource,
     plan: Plan,
@@ -1164,7 +1327,8 @@ def build_review_prompt(
     self_tasks_str = "\n".join(f"- {t}" for t in plan.self_tasks) if plan.self_tasks else "None"
 
     return textwrap.dedent(f"""
-        You are a senior engineer reviewing and completing an AI-assisted implementation.
+        You are a senior engineer doing a minimal corrective review of an AI-assisted
+        implementation. Your role is to fix real problems only — not to rewrite working code.
 
         ## Original Task
         {task.description}
@@ -1184,13 +1348,7 @@ def build_review_prompt(
 ```
 
         ## Your Instructions
-        1. Review the diff above. Fix any bugs, style issues, or logical errors.
-        2. Implement any failed subtasks directly.
-        3. Complete all reserved tasks listed above.
-        4. Run the test suite if one exists. Fix any failures.
-        5. Do NOT commit yet. Just make the code correct and complete.
-
-        When done, output a brief summary of what you changed.
+        {load_prompt_context()["review_instructions"]}
     """).strip()
 
 
@@ -1211,8 +1369,7 @@ def build_commit_prompt(
             f"4. Create a merge request using `glab mr create "
             f"--source-branch {plan.branch_name} --target-branch main` with:\n"
             "           - A descriptive title\n"
-            "           - A description listing what was implemented and how\n"
-            "           - Note which parts were agent-generated vs directly implemented"
+            "           - A description listing what was implemented and how"
         )
     elif platform == "bitbucket":
         pr_instruction = (
@@ -1222,8 +1379,7 @@ def build_commit_prompt(
         pr_instruction = (
             "4. Create a PR using `gh pr create` with:\n"
             "           - A descriptive title\n"
-            "           - A body listing what was implemented and how\n"
-            "           - Note which parts were agent-generated vs directly implemented"
+            "           - A body listing what was implemented and how"
         )
 
     return textwrap.dedent(f"""
@@ -1246,22 +1402,28 @@ def build_commit_prompt(
         3. Push the branch: `git push -u origin {plan.branch_name}`
         {pr_instruction}{issue_str}
 
+        ## Important
+        - Do NOT include any co-authored-by, generated-by, or AI attribution in the
+          commit message or PR/MR description. Write everything as a normal human commit.
+
         Do all of this now.
     """).strip()
 
 # ── Git helpers ──────────────────────────────────────────────────────
 
 def git_ensure_clean(project_dir: Path) -> None:
-    """Verify the working tree is clean before creating a branch."""
+    """Verify the working tree has no uncommitted modifications before creating a branch.
+    Untracked files (status '??') are ignored — they don't affect branching."""
     result = subprocess.run(
         ["git", "status", "--porcelain"],
         capture_output=True, text=True, cwd=project_dir
     )
-    if result.stdout.strip():
+    dirty = [l for l in result.stdout.splitlines() if not l.startswith("??")]
+    if dirty:
         log("ERROR: Working tree has uncommitted changes.", RED)
         log("  Commit or stash your changes before running the orchestrator.", YELLOW)
         log("  Dirty files:", YELLOW)
-        for line in result.stdout.strip().splitlines()[:10]:
+        for line in dirty[:10]:
             log(f"    {line}", YELLOW)
         sys.exit(1)
 
@@ -1334,8 +1496,15 @@ def main() -> None:
 
     # ── Step 1: Resolve task ─────────────────────────────────────────
     log_phase("STEP 1 / 5 — Resolving Task")
-    if args.source == "github":
-        task = resolve_github_task(project_dir, args.account, repo=args.repo)
+    if args.source == "github" or args.source.startswith("github:"):
+        specific_number = None
+        if args.source.startswith("github:"):
+            try:
+                specific_number = int(args.source[len("github:"):])
+            except ValueError:
+                log(f"ERROR: Invalid issue number in source: {args.source}", RED)
+                sys.exit(1)
+        task = resolve_github_task(project_dir, args.account, repo=args.repo, issue_number=specific_number)
     else:
         task = resolve_task_source(args.source, project_dir)
         # Route plan modes
@@ -1398,6 +1567,10 @@ def main() -> None:
     # ── Step 3: Verify clean tree and create branch ──────────────────
     log_phase("STEP 3 / 5 — Creating Branch")
     git_ensure_clean(project_dir)
+    base_sha_result = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=project_dir
+    )
+    base_sha = base_sha_result.stdout.strip() if base_sha_result.returncode == 0 else None
     if not git_create_branch(plan.branch_name, project_dir):
         sys.exit(1)
 
@@ -1410,6 +1583,7 @@ def main() -> None:
     done_count   = sum(1 for s in completed_subtasks if s.status == "done")
     failed_count = sum(1 for s in completed_subtasks if s.status == "failed")
     log(f"\nAgent results: {done_count} succeeded, {failed_count} failed")
+    agent_added, agent_deleted = count_diff_lines(project_dir)
 
     # ── Step 5: Claude review, self-tasks, commit, PR ────────────────
     log_phase("STEP 5 / 5 — Review, Self-Tasks & Commit (Claude)")
@@ -1433,6 +1607,28 @@ def main() -> None:
         commit_prompt += "\n\nNOTE: Skip PR/MR creation. Just commit and push the branch."
         run_claude(commit_prompt, project_dir, args.account,
                    timeout=CLAUDE_TIMEOUT, label="Claude Committer")
+
+    # ── Line count breakdown ──────────────────────────────────────────
+    if base_sha:
+        total_added, total_deleted = count_diff_lines(project_dir, from_ref=base_sha)
+    else:
+        total_added, total_deleted = agent_added, agent_deleted
+    claude_added   = max(0, total_added   - agent_added)
+    claude_deleted = max(0, total_deleted - agent_deleted)
+
+    log(f"\n{'─'*48}", BOLD)
+    log(f"  {'':20s} {'Added':>8}  {'Deleted':>8}  {'Total':>8}")
+    log(f"  {'Local LLM agents':20s} {agent_added:>8}  {agent_deleted:>8}  {agent_added + agent_deleted:>8}")
+    log(f"  {'Claude Code':20s} {claude_added:>8}  {claude_deleted:>8}  {claude_added + claude_deleted:>8}")
+    log(f"  {'─'*44}")
+    log(f"  {'TOTAL':20s} {total_added:>8}  {total_deleted:>8}  {total_added + total_deleted:>8}")
+    log(f"{'─'*48}", BOLD)
+
+    # ── Close issue ───────────────────────────────────────────────────
+    if task.github_issue_number:
+        log(f"\nClosing issue #{task.github_issue_number}...", BLUE)
+        _close_issue(args.account, project_dir, task.github_issue_number, plan.branch_name)
+        log(f"  ✓ Issue #{task.github_issue_number} closed", GREEN)
 
     # ── Done ─────────────────────────────────────────────────────────
     elapsed = time.time() - start_time
