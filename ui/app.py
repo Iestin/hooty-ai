@@ -471,6 +471,7 @@ def _run_inner():
     agent_timeout     = request.form.get("agent_timeout", "300")
     dry_run           = request.form.get("dry_run") == "on"
     no_pr             = request.form.get("no_pr") == "on"
+    no_claude         = request.form.get("no_claude") == "on"
 
     # Plan mode overrides: Claude-only (agents=1), always create PR
     if mode == "plan":
@@ -515,8 +516,9 @@ def _run_inner():
     if mode != "plan":
         cmd.extend(["--model", model])
 
-    if dry_run: cmd.append("--dry-run")
-    if no_pr:   cmd.append("--no-pr")
+    if dry_run:    cmd.append("--dry-run")
+    if no_pr:      cmd.append("--no-pr")
+    if no_claude:  cmd.append("--no-claude")
 
     # Set up job
     os.makedirs(RUNS_DIR, exist_ok=True)

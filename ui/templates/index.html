@@ -311,7 +311,7 @@
       </div>
 
       <div class="field-group" id="senior-model-field">
-        <label>Senior model <span style="font-weight:normal;color:var(--text-mid)">(Claude fallback)</span></label>
+        <label>Senior model <span id="senior-model-label-note" style="font-weight:normal;color:var(--text-mid)">(Claude fallback)</span></label>
         <select name="senior_model" id="senior-model-select">
           <option value="">None — use Claude only</option>
         </select>
@@ -339,6 +339,10 @@
           <label class="toggle-item">
             <input type="checkbox" name="no_pr">
             <span class="toggle-label">Skip PR</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" name="no_claude" id="no-claude-checkbox">
+            <span class="toggle-label">Local only</span>
           </label>
         </div>
       </div>
@@ -512,12 +516,39 @@
     });
   });
 
+  // ── Local-only toggle ──
+  const noClaudeCheckbox  = document.getElementById('no-claude-checkbox');
+  const seniorModelSelect = document.getElementById('senior-model-select');
+  const seniorLabelNote   = document.getElementById('senior-model-label-note');
+
+  noClaudeCheckbox.addEventListener('change', () => {
+    if (noClaudeCheckbox.checked) {
+      seniorLabelNote.textContent = '(required for local-only mode)';
+      seniorLabelNote.style.color = 'var(--warn)';
+      // Remove the "None" option so user must pick a real model
+      const noneOpt = seniorModelSelect.querySelector('option[value=""]');
+      if (noneOpt) noneOpt.disabled = true;
+      if (!seniorModelSelect.value) seniorModelSelect.selectedIndex = 1;
+    } else {
+      seniorLabelNote.textContent = '(Claude fallback)';
+      seniorLabelNote.style.color = 'var(--text-mid)';
+      const noneOpt = seniorModelSelect.querySelector('option[value=""]');
+      if (noneOpt) noneOpt.disabled = false;
+    }
+  });
+
   // ── Run orchestrator (submit form → redirect to jobs) ──
   const form   = document.getElementById('orch-form');
   const runBtn = document.getElementById('run-btn');
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+
+    if (noClaudeCheckbox.checked && !seniorModelSelect.value) {
+      alert('Local-only mode requires a Senior model to be selected.');
+      return;
+    }
+
     runBtn.disabled = true;
     runBtn.textContent = 'Starting...';
 

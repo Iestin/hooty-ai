@@ -1680,11 +1680,17 @@ def main() -> None:
     parser.add_argument("--agent-timeout", type=int, default=AGENT_TIMEOUT, help=f"Seconds to wait per agent (default: {AGENT_TIMEOUT})")
     parser.add_argument("--model",         default="deepseek-coder:6.7b", help="Ollama model name")
     parser.add_argument("--senior-model",  default="", help="Ollama model to use as fallback if Claude is unavailable")
+    parser.add_argument("--no-claude",   action="store_true", help="Skip Claude entirely; use --senior-model for planning, review, and commit")
     parser.add_argument("--account",     default="personal",
                         help="Account name — must match a ~/.claude-<name> credential directory (default: personal)")
     parser.add_argument("--dry-run",     action="store_true", help="Plan only — don't run agents or commit")
     parser.add_argument("--no-pr",       action="store_true", help="Commit but skip PR creation")
     args = parser.parse_args()
+
+    if args.no_claude and not args.senior_model:
+        log("ERROR: --no-claude requires --senior-model to be set.", RED)
+        log("  Example: --senior-model qwen3-coder:30b", YELLOW)
+        sys.exit(1)
 
     project_dir = Path(args.project_dir).resolve()
 
@@ -1745,11 +1751,15 @@ def main() -> None:
     wip_diff = get_wip_diff(project_dir)
 
     planning_prompt = build_planning_prompt(task, project_dir, args.agents, wip_diff=wip_diff)
-    plan_output = run_claude(planning_prompt, project_dir, args.account, label="Claude Planner")
 
-    if not plan_output and args.senior_model:
-        log(f"  Claude unavailable — falling back to senior model for planning...", YELLOW)
+    if args.no_claude:
+        log("  Local-only mode — using senior model for planning...", YELLOW)
         plan_output = run_senior_model(planning_prompt, args.senior_model, timeout=args.agent_timeout)
+    else:
+        plan_output = run_claude(planning_prompt, project_dir, args.account, label="Claude Planner")
+        if not plan_output and args.senior_model:
+            log(f"  Claude unavailable — falling back to senior model for planning...", YELLOW)
+            plan_output = run_senior_model(planning_prompt, args.senior_model, timeout=args.agent_timeout)
 
     if not plan_output:
         log("ERROR: Claude returned no output during planning.", RED)
@@ -1811,24 +1821,34 @@ def main() -> None:
     log_phase("STEP 5 / 5 — Review, Self-Tasks & Commit (Claude)")
 
     review_prompt = build_review_prompt(task, plan, completed_subtasks, project_dir)
-    review_summary = run_claude(review_prompt, project_dir, args.account,
-                                timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
 
-    if review_summary is None:
-        if args.senior_model:
+    if args.no_claude:
+        log("  Local-only mode — using senior model for review...", YELLOW)
+        review_summary = senior_review(
+            task, plan, completed_subtasks, project_dir,
+            args.senior_model, args.agent_timeout
+        )
+    else:
+        review_summary = run_claude(review_prompt, project_dir, args.account,
+                                    timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
+        if review_summary is None and args.senior_model:
             log(f"\n  Claude unavailable — falling back to senior model for review...", YELLOW)
             review_summary = senior_review(
                 task, plan, completed_subtasks, project_dir,
                 args.senior_model, args.agent_timeout
             )
-        if review_summary is None:
-            log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
-            log("Fix any issues and re-run, or increase CLAUDE_TIMEOUT.", YELLOW)
-            sys.exit(1)
+
+    if review_summary is None:
+        log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
+        log("Fix any issues and re-run, or increase CLAUDE_TIMEOUT.", YELLOW)
+        sys.exit(1)
 
     platform = detect_platform(args.account)
-    used_senior_for_commit = False
-    if not args.no_pr:
+    if args.no_claude:
+        log("  Local-only mode — using senior model for commit...", YELLOW)
+        senior_commit(task, plan, review_summary, project_dir, args.account,
+                      args.senior_model, no_pr=args.no_pr, agent_timeout=args.agent_timeout)
+    elif not args.no_pr:
         commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
         commit_ok = run_claude(commit_prompt, project_dir, args.account,
                                timeout=CLAUDE_TIMEOUT, label="Claude Committer")
@@ -1836,7 +1856,6 @@ def main() -> None:
             log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
             senior_commit(task, plan, review_summary, project_dir, args.account,
                           args.senior_model, no_pr=False, agent_timeout=args.agent_timeout)
-            used_senior_for_commit = True
     else:
         commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
         commit_prompt += "\n\nNOTE: Skip PR/MR creation. Just commit and push the branch."
@@ -1846,7 +1865,6 @@ def main() -> None:
             log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
             senior_commit(task, plan, review_summary, project_dir, args.account,
                           args.senior_model, no_pr=True, agent_timeout=args.agent_timeout)
-            used_senior_for_commit = True
 
     # ── Line count breakdown ──────────────────────────────────────────
     if base_sha:
