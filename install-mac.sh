@@ -88,10 +88,19 @@ fi
 
 # ── Prompt for scope ──────────────────────────────────────────────────────────
 
-SETUP_WORK=false
-printf "  Set up a work account in addition to personal? [y/N] "
-read -r _ans
-[[ "$_ans" =~ ^[Yy] ]] && SETUP_WORK=true
+echo "  Enter the names of the accounts you want to set up (e.g. personal, work, client-acme)."
+echo "  Press Enter with no input when done. At least one is required."
+echo
+ACCOUNTS=()
+while true; do
+    printf "  Account name (or Enter to finish): "
+    read -r _acct
+    [[ -z "$_acct" ]] && break
+    ACCOUNTS+=("$_acct")
+done
+[[ ${#ACCOUNTS[@]} -eq 0 ]] && ACCOUNTS=("personal")
+echo
+ok "Accounts: ${ACCOUNTS[*]}"
 
 SETUP_LAUNCH_AGENT=false
 printf "  Auto-start the web UI on login (LaunchAgent)? [y/N] "
@@ -212,7 +221,9 @@ export PATH="$BIN_DIR:$PATH"
 add_to_profile "alias orch=\"$VENV/bin/python $INSTALL_DIR/orchestrator.py\""
 
 # Project directories
-mkdir -p "$HOME/projects/personal" "$HOME/projects/work"
+for _acct in "${ACCOUNTS[@]}"; do
+    mkdir -p "$HOME/projects/${_acct}"
+done
 
 ok "Code Conductor installed at $INSTALL_DIR"
 info "Web UI: code-conductor"
@@ -222,13 +233,11 @@ info "CLI:    orch --source prompt:\"your task\" --project-dir ~/projects/person
 
 header "6 / 9  Credential directories"
 
-mkdir -p \
-    "$HOME/.claude-personal" \
-    "$HOME/.claude-work" \
-    "$HOME/.config/gh-personal" \
-    "$HOME/.config/gh-work"
+for _acct in "${ACCOUNTS[@]}"; do
+    mkdir -p "$HOME/.claude-${_acct}" "$HOME/.config/gh-${_acct}"
+done
 
-ok "Credential directories ready"
+ok "Credential directories ready: ${ACCOUNTS[*]}"
 
 # ── 7. claude-base Docker image ───────────────────────────────────────────────
 
@@ -274,78 +283,66 @@ fi
 
 header "8 / 9  Authentication"
 
-# ── Claude — personal ─────────────────────────────────────────────────────────
-if [[ -f "$HOME/.claude-personal/.credentials.json" ]]; then
-    ok "Claude personal account already authenticated"
-else
+for _acct in "${ACCOUNTS[@]}"; do
     echo
-    printf "  ${BOLD}Claude Code — personal account${RESET}\n"
+    printf "  ${BOLD}── Account: ${_acct} ──────────────────────────────────────${RESET}\n"
+
+    # ── Claude Code ───────────────────────────────────────────────────────────
     echo
-    info "Run the following in a separate terminal, authenticate in your browser,"
-    info "then come back here and press Enter:"
-    echo
-    printf "    ${BOLD}CLAUDE_CONFIG_DIR=$HOME/.claude-personal claude${RESET}\n"
-    echo
-    pause
-    if [[ ! -f "$HOME/.claude-personal/.credentials.json" ]] && \
-       [[ -f "$HOME/.claude/.credentials.json" ]]; then
-        cp "$HOME/.claude/.credentials.json" "$HOME/.claude-personal/"
-        ok "Copied credentials from ~/.claude"
-    fi
-    if [[ -f "$HOME/.claude-personal/.credentials.json" ]]; then
-        ok "Claude personal account authenticated"
+    if [[ -f "$HOME/.claude-${_acct}/.credentials.json" ]]; then
+        ok "Claude (${_acct}) already authenticated"
     else
-        warn "Credentials not found — authenticate later"
+        info "Run this in a separate terminal, sign in, then /quit:"
+        echo
+        printf "    ${BOLD}CLAUDE_CONFIG_DIR=$HOME/.claude-${_acct} claude${RESET}\n"
+        echo
+        pause
+        if [[ ! -f "$HOME/.claude-${_acct}/.credentials.json" ]] && \
+           [[ -f "$HOME/.claude/.credentials.json" ]]; then
+            cp "$HOME/.claude/.credentials.json" "$HOME/.claude-${_acct}/"
+            ok "Copied credentials from ~/.claude"
+        fi
+        [[ -f "$HOME/.claude-${_acct}/.credentials.json" ]] \
+            && ok "Claude (${_acct}) authenticated" \
+            || warn "Claude (${_acct}) — authenticate later"
     fi
-fi
 
-# ── GitHub — personal ─────────────────────────────────────────────────────────
-if [[ -f "$HOME/.config/gh-personal/hosts.yml" ]]; then
-    ok "GitHub personal account already authenticated"
-else
+    # ── Source control ────────────────────────────────────────────────────────
     echo
-    printf "  ${BOLD}GitHub — personal account${RESET}\n"
-    echo
-    info "Launch this container, authenticate Claude (/quit when done), then run 'gh auth login':"
-    echo
-    cat <<CMD
+    if [[ -f "$HOME/.config/gh-${_acct}/hosts.yml" ]] || \
+       [[ -f "$HOME/.config/gh-${_acct}/config.yml" ]] || \
+       [[ -f "$HOME/.config/gh-${_acct}/.git-credentials" ]]; then
+        ok "Source control (${_acct}) already authenticated"
+    else
+        info "Launch this container to authenticate source control for '${_acct}':"
+        echo
+        cat <<CMD
     docker run -it --rm \\
-        -v $HOME/.claude-personal:/root/.claude \\
-        -v $HOME/.config/gh-personal:/root/.config/gh \\
+        -v $HOME/.claude-${_acct}:/root/.claude \\
+        -v $HOME/.config/gh-${_acct}:/root/.config/gh \\
         claude-base bash
 CMD
-    echo
-    info "Inside the container:"
-    info "  claude          ← authenticate, then /quit"
-    info "  gh auth login   ← GitHub.com, HTTPS, paste token"
-    echo
-    pause
-    [[ -f "$HOME/.config/gh-personal/hosts.yml" ]] && ok "GitHub personal account authenticated" \
-        || warn "~/.config/gh-personal/hosts.yml not found — authenticate later"
-fi
-
-# ── Work account (optional) ───────────────────────────────────────────────────
-if $SETUP_WORK; then
-    echo
-    printf "  ${BOLD}Work account setup${RESET}\n"
-    echo
-    info "For GitHub (work): authenticate inside a container the same way as personal."
-    info "For GitLab (work): use 'glab auth login' inside the container instead of 'gh auth login'."
-    info "For Bitbucket (work): store credentials in /root/.config/gh/.git-credentials inside the container."
-    echo
-    info "Launch the container:"
-    echo
-    cat <<CMD
-    docker run -it --rm \\
-        -v $HOME/.claude-work:/root/.claude \\
-        -v $HOME/.config/gh-work:/root/.config/gh \\
-        claude-base bash
-CMD
-    echo
-    info "Inside: claude → /quit, then set up gh / glab / git credentials"
-    echo
-    pause
-fi
+        echo
+        info "Inside the container, authenticate Claude then your source control platform:"
+        info "  claude                ← sign in, then /quit"
+        info ""
+        info "  GitHub:    gh auth login"
+        info "  GitLab:    glab auth login"
+        info "  Bitbucket: echo 'https://USER:APP_PASSWORD@bitbucket.org' \\"
+        info "               > /root/.config/gh/.git-credentials"
+        echo
+        pause
+        if [[ -f "$HOME/.config/gh-${_acct}/hosts.yml" ]]; then
+            ok "GitHub (${_acct}) authenticated"
+        elif [[ -f "$HOME/.config/gh-${_acct}/config.yml" ]]; then
+            ok "GitLab (${_acct}) authenticated"
+        elif [[ -f "$HOME/.config/gh-${_acct}/.git-credentials" ]]; then
+            ok "Bitbucket (${_acct}) authenticated"
+        else
+            warn "Source control (${_acct}) — authenticate later"
+        fi
+    fi
+done
 
 # ── 9. LaunchAgent (auto-start on login) ──────────────────────────────────────
 
@@ -396,8 +393,8 @@ echo "  ${BOLD}${GREEN}✓ Code Conductor installed${RESET}"
 echo
 printf "  %-22s %s\n" "Web UI" "http://localhost:7842"
 printf "  %-22s %s\n" "Command" "code-conductor"
-printf "  %-22s %s\n" "CLI alias" "orch --source prompt:\"task\" --project-dir ~/projects/personal/myapp"
-printf "  %-22s %s\n" "Projects" "~/projects/personal/   ~/projects/work/"
+printf "  %-22s %s\n" "CLI alias" "orch --source prompt:\"task\" --project-dir ~/projects/${ACCOUNTS[0]}/myapp"
+printf "  %-22s %s\n" "Projects" "$(for _a in "${ACCOUNTS[@]}"; do printf "~/projects/%s/  " "$_a"; done)"
 echo
 
 if ! $SETUP_LAUNCH_AGENT; then
