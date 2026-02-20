@@ -25,6 +25,8 @@ Options:
     --no-pr         Skip PR creation (commit only)
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json
