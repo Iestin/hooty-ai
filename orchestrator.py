@@ -785,7 +785,7 @@ def run_claude(
         )
     except subprocess.TimeoutExpired:
         log(f"  ✗ {label} timed out after {timeout}s", RED)
-        return ""
+        return None
     except FileNotFoundError:
         log("ERROR: `claude` CLI not found. Is Claude Code installed?", RED)
         log("  Install: npm install -g @anthropic-ai/claude-code", YELLOW)
@@ -796,6 +796,7 @@ def run_claude(
         log(f"  ✗ {label} exited with code {result.returncode}", RED)
         if result.stderr:
             log(f"  stderr: {result.stderr[:500]}", YELLOW)
+        return None
 
     output = result.stdout.strip()
     log(f"  ✓ {label} responded ({len(output)} chars)", GREEN)
@@ -1416,6 +1417,11 @@ def main() -> None:
     review_prompt = build_review_prompt(task, plan, completed_subtasks, project_dir)
     review_summary = run_claude(review_prompt, project_dir, args.account,
                                 timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
+
+    if review_summary is None:
+        log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
+        log("Fix any issues and re-run, or increase CLAUDE_TIMEOUT.", YELLOW)
+        sys.exit(1)
 
     platform = detect_platform(args.account)
     if not args.no_pr:
