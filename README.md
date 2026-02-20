@@ -249,6 +249,23 @@ curl -fsSL https://raw.githubusercontent.com/Iestin/code-conductor/main/install-
 
 When the installer pauses for authentication, complete the steps in the same SSH session.
 
+**5. Set a friendly local hostname (optional)**
+
+By default your Mac is reachable by its auto-generated name (e.g. `Hootys-Mac-mini.local`). You can give it a shorter name:
+
+```bash
+sudo scutil --set ComputerName "ai-server"
+sudo scutil --set LocalHostName "ai-server"
+sudo scutil --set HostName "ai-server"
+```
+
+After that, any device on your network can reach it at `ai-server.local` — for SSH and the web UI:
+
+```bash
+ssh yourname@ai-server.local
+# http://ai-server.local:7842
+```
+
 ---
 
 #### Using your Mac as a sandbox server
