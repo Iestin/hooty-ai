@@ -277,9 +277,14 @@ RUN apt-get update && apt-get install -y \
     build-essential jq gh \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://packages.gitlab.com/install/repositories/gitlab/gitlab-cli/script.deb.sh | bash && \
-    apt-get install -y gitlab-cli && \
-    rm -rf /var/lib/apt/lists/*
+RUN (ARCH=$(dpkg --print-architecture) && \
+    GLAB_VER=$(curl -fsSL "https://api.github.com/repos/gitlab-org/cli/releases/latest" \
+               | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'][1:])") && \
+    curl -fsSL "https://github.com/gitlab-org/cli/releases/download/v${GLAB_VER}/glab_${GLAB_VER}_linux_${ARCH}.tar.gz" \
+      -o /tmp/glab.tar.gz && \
+    tar -xzf /tmp/glab.tar.gz -C /tmp && \
+    install -m 755 /tmp/bin/glab /usr/local/bin/glab && \
+    rm -rf /tmp/glab*) || echo "glab installation skipped (needed only for GitLab accounts)"
 
 RUN npm install -g @anthropic-ai/claude-code
 
