@@ -1116,8 +1116,10 @@ def build_planning_prompt(task: TaskSource, project_dir: Path, max_agents: int, 
         Rules:
         - No two subtasks may write to the same file. Partition carefully.
         - Assign complexity: "simple" (boilerplate, types, configs),
-          "standard" (typical implementation), "complex" (tricky logic — Claude handles these)
-        - Complex subtasks go in self_tasks (Claude handles them directly after agents finish)
+          "standard" (typical implementation), "complex" (extremely tricky cross-cutting logic only)
+        - Use "complex" very sparingly — most tasks are "simple" or "standard".
+          "complex" items go in self_tasks and are handled by the reviewer after agents finish.
+        - The vast majority of subtasks should be "simple" or "standard", not "complex".
         - Max {max_agents} parallel agent subtasks
         - branch_name must be a valid git branch name (kebab-case, no spaces)
         - files_to_write must use full relative paths from project root (e.g. "src/middleware/auth.py", not "auth.py")
@@ -1815,10 +1817,15 @@ def main() -> None:
     done_count   = sum(1 for s in completed_subtasks if s.status == "done")
     failed_count = sum(1 for s in completed_subtasks if s.status == "failed")
     log(f"\nAgent results: {done_count} succeeded, {failed_count} failed")
+    if not completed_subtasks:
+        log("  ⚠ No agent subtasks were scheduled (planner put everything in self_tasks).", YELLOW)
     agent_added, agent_deleted = count_diff_lines(project_dir)
 
     # ── Step 5: Claude review, self-tasks, commit, PR ────────────────
-    log_phase("STEP 5 / 5 — Review, Self-Tasks & Commit (Claude)")
+    reviewer_label = "Claude Code"  # updated below if senior model was used
+    senior_model_short = args.senior_model.split(":")[0] if args.senior_model else "senior"
+
+    log_phase("STEP 5 / 5 — Review, Self-Tasks & Commit")
 
     review_prompt = build_review_prompt(task, plan, completed_subtasks, project_dir)
 
@@ -1828,6 +1835,7 @@ def main() -> None:
             task, plan, completed_subtasks, project_dir,
             args.senior_model, args.agent_timeout
         )
+        reviewer_label = senior_model_short
     else:
         review_summary = run_claude(review_prompt, project_dir, args.account,
                                     timeout=CLAUDE_TIMEOUT, label="Claude Reviewer")
@@ -1837,6 +1845,7 @@ def main() -> None:
                 task, plan, completed_subtasks, project_dir,
                 args.senior_model, args.agent_timeout
             )
+            reviewer_label = f"Claude→{senior_model_short}"
 
     if review_summary is None:
         log("\nERROR: Reviewer failed — aborting commit and PR.", RED)
@@ -1856,6 +1865,7 @@ def main() -> None:
             log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
             senior_commit(task, plan, review_summary, project_dir, args.account,
                           args.senior_model, no_pr=False, agent_timeout=args.agent_timeout)
+            reviewer_label = f"Claude→{senior_model_short}"
     else:
         commit_prompt = build_commit_prompt(task, plan, review_summary, project_dir, args.account)
         commit_prompt += "\n\nNOTE: Skip PR/MR creation. Just commit and push the branch."
@@ -1865,19 +1875,20 @@ def main() -> None:
             log(f"\n  Claude unavailable — falling back to senior model for commit...", YELLOW)
             senior_commit(task, plan, review_summary, project_dir, args.account,
                           args.senior_model, no_pr=True, agent_timeout=args.agent_timeout)
+            reviewer_label = f"Claude→{senior_model_short}"
 
     # ── Line count breakdown ──────────────────────────────────────────
     if base_sha:
         total_added, total_deleted = count_diff_lines(project_dir, from_ref=base_sha)
     else:
         total_added, total_deleted = agent_added, agent_deleted
-    claude_added   = max(0, total_added   - agent_added)
-    claude_deleted = max(0, total_deleted - agent_deleted)
+    reviewer_added   = max(0, total_added   - agent_added)
+    reviewer_deleted = max(0, total_deleted - agent_deleted)
 
     log(f"\n{'─'*48}", BOLD)
     log(f"  {'':20s} {'Added':>8}  {'Deleted':>8}  {'Total':>8}")
     log(f"  {'Local LLM agents':20s} {agent_added:>8}  {agent_deleted:>8}  {agent_added + agent_deleted:>8}")
-    log(f"  {'Claude Code':20s} {claude_added:>8}  {claude_deleted:>8}  {claude_added + claude_deleted:>8}")
+    log(f"  {reviewer_label:20s} {reviewer_added:>8}  {reviewer_deleted:>8}  {reviewer_added + reviewer_deleted:>8}")
     log(f"  {'─'*44}")
     log(f"  {'TOTAL':20s} {total_added:>8}  {total_deleted:>8}  {total_added + total_deleted:>8}")
     log(f"{'─'*48}", BOLD)
