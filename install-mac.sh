@@ -67,7 +67,7 @@ bootstrap() {
             step "Cloning Code Conductor into ${INSTALL_DIR}…"
             git clone --quiet "$REPO_URL" "$INSTALL_DIR"
         fi
-        exec bash "$INSTALL_DIR/install-mac.sh" "$@"
+        exec bash "$INSTALL_DIR/install-mac.sh" "$@" </dev/tty
     fi
 }
 

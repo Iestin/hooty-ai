@@ -66,7 +66,7 @@ bootstrap() {
             git clone --quiet "$REPO_URL" "$INSTALL_DIR"
         fi
 
-        exec bash "$INSTALL_DIR/install.sh" "$@"
+        exec bash "$INSTALL_DIR/install.sh" "$@" </dev/tty
     fi
 }
 
