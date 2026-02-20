@@ -618,6 +618,11 @@ ollama pull <model-name>   # e.g. ollama pull deepseek-coder:6.7b
 ollama list                # see what's available
 ```
 
+**Port 7842 already in use**
+```bash
+lsof -ti :7842 | xargs kill
+```
+
 **Port 7842 not reachable from other devices**
 ```bash
 sudo ufw allow 7842/tcp
