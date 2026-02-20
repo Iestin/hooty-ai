@@ -9,6 +9,7 @@ import os
 import json
 import re
 import shlex
+import shutil
 import time
 import glob
 import secrets
@@ -22,6 +23,13 @@ app = Flask(__name__)
 CONDUCTOR_PATH = os.path.expanduser("~/code-conductor/orchestrator.py")
 PROJECTS_BASE = os.path.expanduser("~/projects")
 RUNS_DIR = os.path.expanduser("~/code-conductor/runs")
+
+# Resolve docker path at startup — LaunchAgent/systemd environments have minimal PATH
+_DOCKER = (
+    shutil.which("docker") or
+    next((p for p in ["/usr/local/bin/docker", "/usr/bin/docker", "/opt/homebrew/bin/docker"]
+          if os.path.isfile(p)), "docker")
+)
 
 MODELS = [
     "deepseek-coder:6.7b",
@@ -85,7 +93,7 @@ def get_github_repos(account: str) -> tuple[list[str], str | None]:
     try:
         result = subprocess.run(
             [
-                "docker", "run", "--rm",
+                _DOCKER, "run", "--rm",
                 "-v", f"{gh_creds}:/root/.config/gh:ro",
                 "claude-base",
                 "gh", "repo", "list", "--json", "nameWithOwner", "--limit", "100"
@@ -530,14 +538,14 @@ def create():
         if platform == "github":
             yield sse(f"Creating GitHub repo '{name}' (private)...")
             user_result = subprocess.run(
-                ["docker", "run", "--rm",
+                [_DOCKER, "run", "--rm",
                  "-v", f"{gh_creds}:/root/.config/gh:ro",
                  "claude-base", "gh", "api", "user", "--jq", ".login"],
                 capture_output=True, text=True
             )
             gh_user = user_result.stdout.strip()
             create_cmd = [
-                "docker", "run", "--rm",
+                _DOCKER, "run", "--rm",
                 "-v", f"{gh_creds}:/root/.config/gh:ro",
                 "claude-base",
                 "gh", "repo", "create", name, "--private", "--confirm"
@@ -561,14 +569,14 @@ def create():
         elif platform == "gitlab":
             yield sse(f"Creating GitLab repo '{name}' (private)...")
             user_result = subprocess.run(
-                ["docker", "run", "--rm",
+                [_DOCKER, "run", "--rm",
                  "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
                  "claude-base", "glab", "api", "user", "--field", "login"],
                 capture_output=True, text=True
             )
             glab_user = user_result.stdout.strip()
             create_cmd = [
-                "docker", "run", "--rm",
+                _DOCKER, "run", "--rm",
                 "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
                 "claude-base",
                 "glab", "repo", "create", name, "--private"
@@ -632,7 +640,7 @@ def clone():
             gh_creds = os.path.expanduser(f"~/.config/gh-{account}")
             projects_dir = os.path.join(PROJECTS_BASE, account)
             cmd = [
-                "docker", "run", "--rm",
+                _DOCKER, "run", "--rm",
                 "-v", f"{gh_creds}:/root/.config/gh:ro",
                 "-v", f"{projects_dir}:/workspace",
                 "claude-base",
@@ -642,7 +650,7 @@ def clone():
             glab_creds = os.path.expanduser(f"~/.config/glab-{account}")
             projects_dir = os.path.join(PROJECTS_BASE, account)
             cmd = [
-                "docker", "run", "--rm",
+                _DOCKER, "run", "--rm",
                 "-v", f"{glab_creds}:/root/.config/glab-cli:ro",
                 "-v", f"{projects_dir}:/workspace",
                 "claude-base",
