@@ -65,7 +65,12 @@ MAX_RETRIES    = 1     # how many times to retry a broken agent response
 # ── IMPORTANT: Claude Code CLI flags ──
 # These flags MUST match your installed version of Claude Code.
 # Run `claude --help` to verify. Update these if the flags differ.
-CLAUDE_CMD     = "claude"
+CLAUDE_CMD     = _find_bin("claude",
+                    "/usr/local/bin/claude",
+                    "/opt/homebrew/bin/claude",
+                    os.path.expanduser("~/.npm-global/bin/claude"),
+                    os.path.expanduser("~/.local/bin/claude"),
+                )
 CLAUDE_FLAGS   = ["--dangerously-skip-permissions", "--print"]
 CLAUDE_PROMPT_FLAG = "-p"  # flag that accepts the prompt string
 
