@@ -33,6 +33,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -40,6 +41,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+
+# Resolve binary paths at startup — works in minimal PATH environments (LaunchAgent, etc.)
+def _find_bin(name, *fallbacks):
+    return shutil.which(name) or next((p for p in fallbacks if os.path.isfile(p)), name)
+
+DOCKER = _find_bin("docker", "/usr/local/bin/docker", "/usr/bin/docker", "/opt/homebrew/bin/docker")
 
 try:
     import httpx
@@ -727,7 +734,7 @@ def _docker_run(
     safe_git = "git config --global --add safe.directory /workspace && "
     return subprocess.run(
         [
-            "docker", "run", "--rm",
+            DOCKER, "run", "--rm",
             "-v", f"{creds_dir}:{mount_target}:ro",
             "-v", f"{project_dir}:/workspace",
             "-w", "/workspace",
