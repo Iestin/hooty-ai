@@ -2,6 +2,7 @@
 """
 Code Conductor Web UI
 """
+from __future__ import annotations
 
 import subprocess
 import os
