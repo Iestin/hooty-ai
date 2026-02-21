@@ -1853,6 +1853,20 @@ def main() -> None:
 
     # ── Step 3: Create branch ────────────────────────────────────────
     log_phase("STEP 3 / 5 — Creating Branch")
+    # Always branch from an up-to-date main
+    checkout_result = subprocess.run(
+        ["git", "checkout", "main"], capture_output=True, text=True, cwd=project_dir
+    )
+    if checkout_result.returncode != 0:
+        log(f"  ✗ Could not checkout main: {checkout_result.stderr.strip()}", RED)
+        sys.exit(1)
+    pull_result = subprocess.run(
+        ["git", "pull"], capture_output=True, text=True, cwd=project_dir
+    )
+    if pull_result.returncode != 0:
+        log(f"  ⚠ git pull failed: {pull_result.stderr.strip()}", YELLOW)
+    else:
+        log(f"  ✓ Checked out and pulled main", GREEN)
     base_sha_result = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=project_dir
     )

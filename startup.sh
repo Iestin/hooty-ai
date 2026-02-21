@@ -51,7 +51,9 @@ if [[ "$(uname)" == "Darwin" ]]; then
     <string>${LABEL}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>${VENV}/bin/gunicorn</string>
+        <string>${VENV}/bin/python</string>
+        <string>-m</string>
+        <string>gunicorn</string>
         <string>--bind</string>
         <string>0.0.0.0:7842</string>
         <string>--workers</string>
