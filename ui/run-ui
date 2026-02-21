@@ -1,2 +1,18 @@
-#\!/usr/bin/env bash
-exec ~/code-conductor/.venv/bin/python ~/code-conductor/ui/app.py "$@"
+#!/usr/bin/env bash
+# Run the Code Conductor UI with gunicorn (production-grade server).
+#
+# --worker-class gthread  uses native threads (no extra deps)
+# --threads 50            up to 50 concurrent connections per worker
+#                         (handles many simultaneous SSE streams)
+# --timeout 0             no worker kill timeout — SSE streams are long-lived
+# --keep-alive 65         keep idle connections alive for 65s
+exec ~/code-conductor/.venv/bin/gunicorn \
+    --bind 0.0.0.0:7842 \
+    --workers 1 \
+    --worker-class gthread \
+    --threads 50 \
+    --timeout 0 \
+    --keep-alive 65 \
+    --chdir ~/code-conductor/ui \
+    app:app \
+    "$@"

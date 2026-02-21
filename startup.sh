@@ -51,8 +51,22 @@ if [[ "$(uname)" == "Darwin" ]]; then
     <string>${LABEL}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>${VENV}/bin/python</string>
-        <string>${INSTALL_DIR}/ui/app.py</string>
+        <string>${VENV}/bin/gunicorn</string>
+        <string>--bind</string>
+        <string>0.0.0.0:7842</string>
+        <string>--workers</string>
+        <string>1</string>
+        <string>--worker-class</string>
+        <string>gthread</string>
+        <string>--threads</string>
+        <string>50</string>
+        <string>--timeout</string>
+        <string>0</string>
+        <string>--keep-alive</string>
+        <string>65</string>
+        <string>--chdir</string>
+        <string>${INSTALL_DIR}/ui</string>
+        <string>app:app</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
