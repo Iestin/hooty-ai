@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cove</title>
+<title>Cove Chat</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
 
@@ -753,7 +753,7 @@
   <!-- ── Sidebar ── -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
-      <span class="logo"><span class="logo-dot"></span>Cove</span>
+      <span class="logo"><span class="logo-dot"></span>Cove Chat</span>
       <button class="new-chat-btn" id="new-chat-btn">+ New</button>
       <a href="/help" title="Model guide" style="color:var(--text-dim);font-size:15px;text-decoration:none;line-height:1;padding:2px;" onmouseover="this.style.color='var(--accent)'" onmouseout="this.style.color='var(--text-dim)'">?</a>
     </div>
@@ -776,7 +776,7 @@
     <!-- Mobile topbar -->
     <div class="topbar">
       <button class="menu-btn" id="menu-btn">☰</button>
-      <span class="topbar-title" id="topbar-title">Cove</span>
+      <span class="topbar-title" id="topbar-title">Cove Chat</span>
       <button class="topbar-new" id="topbar-new-btn">+ New</button>
     </div>
 
@@ -1173,7 +1173,7 @@ async function deleteChat(id) {
     messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
     emptyState.style.display = '';
     inputArea.classList.add('hidden');
-    topbarTitle.textContent = 'Cove';
+    topbarTitle.textContent = 'Cove Chat';
   }
   renderChatList();
 }

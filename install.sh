@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# install.sh — Set up and start Cove
+# install.sh — Set up and start Cove Chat
 #
 # Usage:
-#   bash ~/cove/install.sh
+#   bash ~/cove-chat/install.sh
 
 set -euo pipefail
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$INSTALL_DIR/.venv"
-LABEL="com.cove.ui"
+LABEL="com.cove-chat.ui"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 PORT=7843
 
@@ -28,7 +28,7 @@ info()   { printf "  ${DIM}%s${RESET}\n" "$*"; }
 die()    { printf "\n  ${RED}✗ %s${RESET}\n\n" "$*" >&2; exit 1; }
 
 echo
-echo "  ${BOLD}Cove Installer${RESET}"
+echo "  ${BOLD}Cove Chat Installer${RESET}"
 echo
 
 [[ "$(uname)" == "Darwin" ]] || die "This installer is for macOS. On Linux, set up gunicorn manually."
@@ -94,9 +94,9 @@ cat > "$PLIST" <<PLIST
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/tmp/cove.log</string>
+    <string>/tmp/cove-chat.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/cove.log</string>
+    <string>/tmp/cove-chat.log</string>
 </dict>
 </plist>
 PLIST
@@ -107,11 +107,11 @@ ok "LaunchAgent installed and started"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo
-echo "  ${BOLD}${GREEN}✓ Cove installed${RESET}"
+echo "  ${BOLD}${GREEN}✓ Cove Chat installed${RESET}"
 echo
 printf "  %-22s %s\n" "Web UI"      "http://localhost:${PORT}"
-printf "  %-22s %s\n" "Logs"        "tail -f /tmp/cove.log"
-printf "  %-22s %s\n" "Toggle auto-start" "bash ~/cove/startup.sh"
+printf "  %-22s %s\n" "Logs"        "tail -f /tmp/cove-chat.log"
+printf "  %-22s %s\n" "Toggle auto-start" "bash ~/cove-chat/startup.sh"
 echo
 info "Open http://localhost:${PORT} in any browser on this network."
 info "To access from other devices, use your Mac's local IP:"

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# startup.sh — Enable or disable Cove auto-start on login
+# startup.sh — Enable or disable Cove Chat auto-start on login
 #
 # Usage:
-#   ~/cove/startup.sh
+#   ~/cove-chat/startup.sh
 
 set -euo pipefail
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$INSTALL_DIR/.venv"
-LABEL="com.cove.ui"
+LABEL="com.cove-chat.ui"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 
 BOLD=$'\033[1m'
@@ -32,7 +32,7 @@ else
 fi
 
 echo
-echo "  ${BOLD}Cove auto-start${RESET}  (current: ${STATUS})"
+echo "  ${BOLD}Cove Chat auto-start${RESET}  (current: ${STATUS})"
 echo
 printf "  Enable or disable auto-start on login? [enable/disable]: "
 read -r _ans
@@ -74,15 +74,15 @@ case "$_ans" in
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/tmp/cove.log</string>
+    <string>/tmp/cove-chat.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/cove.log</string>
+    <string>/tmp/cove-chat.log</string>
 </dict>
 </plist>
 PLIST
         launchctl unload "$PLIST" 2>/dev/null || true
         launchctl load "$PLIST"
-        ok "Auto-start enabled — Cove will start on login"
+        ok "Auto-start enabled — Cove Chat will start on login"
         ok "Running now at http://localhost:7843"
         ;;
     disable)

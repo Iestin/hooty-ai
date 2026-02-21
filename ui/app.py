@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ollama Chat — persistent chat UI for local Ollama models."""
+"""Cove Chat — persistent chat UI for local Ollama models."""
 from __future__ import annotations
 
 import glob
@@ -12,7 +12,7 @@ from flask import Flask, render_template, request, Response, stream_with_context
 
 app = Flask(__name__)
 
-CHATS_DIR = os.path.expanduser("~/ollama-chat/chats")
+CHATS_DIR = os.path.expanduser("~/cove-chat/chats")
 OLLAMA_BASE = "http://localhost:11434"
 
 
