@@ -516,6 +516,7 @@
       tab.classList.add('active');
       document.getElementById('panel-' + tab.dataset.source).classList.add('active');
       document.getElementById('source_type').value = tab.dataset.source;
+      if (tab.dataset.source === 'file') updateTaskFilePath();
     });
   });
 
