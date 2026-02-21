@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cove</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
@@ -34,12 +34,15 @@
     font-family: var(--sans);
     font-size: 14px;
     overflow: hidden;
+    /* Prevent iOS rubber-band scroll on the root */
+    overscroll-behavior: none;
   }
 
   /* ── Layout ── */
   .app {
     display: flex;
-    height: 100vh;
+    height: 100vh;        /* fallback */
+    height: 100dvh;       /* shrinks when virtual keyboard opens (modern browsers) */
   }
 
   /* ── Sidebar ── */
@@ -593,7 +596,7 @@
     border: 1px solid var(--border);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 15px; /* ≥16px prevents iOS zoom; use 15px with no-zoom viewport */
+    font-size: 16px; /* 16px prevents iOS auto-zoom on focus */
     line-height: 1.5;
     padding: 10px 14px;
     border-radius: 6px;
@@ -1391,6 +1394,15 @@ overlay.addEventListener('click', closeSidebar);
 function closeSidebar() {
   sidebar.classList.remove('open');
   overlay.classList.remove('open');
+}
+
+// ── Viewport height fix (virtual keyboard on iOS Safari < 15.4) ───────────────
+// dvh handles this natively on modern browsers; this is the fallback.
+if (window.visualViewport) {
+  const appEl = document.querySelector('.app');
+  const update = () => { appEl.style.height = window.visualViewport.height + 'px'; };
+  window.visualViewport.addEventListener('resize', update);
+  update();
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
