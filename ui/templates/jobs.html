@@ -447,38 +447,72 @@
       return;
     }
 
-    // Running job — stream live output
-    try {
-      const sseResp = await fetch('/api/jobs/' + jobId + '/stream');
-      const reader = sseResp.body.getReader();
-      currentReader = reader;
-      const decoder = new TextDecoder();
-      let buf = '';
+    // Running job — stream live output with auto-reconnect.
+    // The SSE endpoint replays the full log on each connect, so we clear
+    // the console and refill on every (re)connect attempt.
+    let streaming = true;
+    while (streaming && currentJobId === jobId) {
+      try {
+        consoleEl.innerHTML = '';
+        const sseResp = await fetch('/api/jobs/' + jobId + '/stream');
+        const reader = sseResp.body.getReader();
+        currentReader = reader;
+        const decoder = new TextDecoder();
+        let buf = '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const text = line.slice(6);
-          if (text === '__DONE__') {
-            currentReader = null;
-            document.getElementById('detail-stop').style.display = 'none';
-            return;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) { streaming = false; break; }
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const text = line.slice(6);
+            if (text === '__DONE__') {
+              streaming = false;
+              currentReader = null;
+              document.getElementById('detail-stop').style.display = 'none';
+              return;
+            }
+            colorize(text, consoleEl);
           }
-          colorize(text, consoleEl);
+        }
+        currentReader = null;
+      } catch(e) {
+        currentReader = null;
+        if (e.name === 'AbortError') return;
+
+        // Check whether the job actually finished before deciding to retry
+        try {
+          const statusResp = await fetch('/api/jobs/' + jobId);
+          const latest = await statusResp.json();
+          if (latest.status !== 'running') { streaming = false; break; }
+        } catch(_) { streaming = false; break; }
+
+        if (currentJobId !== jobId) return;
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+
+    // Stream ended or job is done — load the final log from disk
+    if (currentJobId !== jobId) return;
+    try {
+      const resp = await fetch('/api/jobs/' + jobId + '/log');
+      const text = await resp.text();
+      consoleEl.innerHTML = '';
+      printHeader(job);
+      for (const line of text.split('\n')) {
+        if (line.startsWith('EXIT:')) {
+          const code = line.split(':')[1];
+          colorize('─'.repeat(60), consoleEl);
+          colorize(`Process exited with code ${code}`, consoleEl);
+        } else {
+          colorize(line, consoleEl);
         }
       }
-      currentReader = null;
-      document.getElementById('detail-stop').style.display = 'none';
     } catch(e) {
-      if (e.name !== 'AbortError') {
-        colorize('ERROR: Stream disconnected', consoleEl);
-      }
-      currentReader = null;
+      colorize('ERROR: Could not load log', consoleEl);
     }
   }
 

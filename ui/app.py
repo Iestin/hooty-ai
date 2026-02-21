@@ -274,8 +274,11 @@ def get_all_jobs():
     jobs.sort(key=lambda j: j.get("started", ""), reverse=True)
     return jobs
 
+_HEARTBEAT = "\x00HEARTBEAT"  # sentinel yielded when idle; converted to SSE comment
+
 def stream_log(log_path, job_id):
-    """Tail a log file, yielding lines. Stops on sentinel or tmux session ending."""
+    """Tail a log file, yielding lines. Stops on sentinel or tmux session ending.
+    Yields _HEARTBEAT periodically while idle so the SSE connection stays alive."""
     for _ in range(10):
         if os.path.exists(log_path):
             break
@@ -286,13 +289,14 @@ def stream_log(log_path, job_id):
         return
 
     with open(log_path, "r") as f:
+        idle_ticks = 0
         while True:
             line = f.readline()
             if line:
+                idle_ticks = 0
                 line = line.rstrip("\n")
                 if line.startswith("__ORCH_DONE__"):
                     code = line.split(":", 1)[-1] if ":" in line else "?"
-                    # Update job status
                     update_job_status(job_id, "done" if code == "0" else "error")
                     yield f"EXIT:{code}"
                     return
@@ -312,6 +316,9 @@ def stream_log(log_path, job_id):
                     yield "EXIT:1"
                     return
                 time.sleep(0.3)
+                idle_ticks += 1
+                if idle_ticks % 50 == 0:  # every ~15 seconds of silence
+                    yield _HEARTBEAT
 
 def stream_proc(cmd, cwd=None, scrub=None):
     env = os.environ.copy()
@@ -609,7 +616,9 @@ def api_job_stream(job_id):
         yield sse(f"tmux session: {session}  (SSH in and run: tmux attach -t {session})")
         yield sse("─" * 60)
         for line in stream_log(log_path, job_id):
-            if line.startswith("EXIT:"):
+            if line == _HEARTBEAT:
+                yield ": keep-alive\n\n"   # SSE comment — invisible to client, keeps connection open
+            elif line.startswith("EXIT:"):
                 code = exit_code(line)
                 yield sse("─" * 60)
                 yield sse(f"Process exited with code {code}")
