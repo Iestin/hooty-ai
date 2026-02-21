@@ -893,19 +893,39 @@ def run_claude(
 
 
 def run_senior_model(prompt: str, model: str, timeout: int = 300) -> Optional[str]:
-    """Call an Ollama model synchronously as a senior engineer fallback."""
+    """
+    Call an Ollama model synchronously using stream=True.
+
+    Streaming keeps the HTTP connection alive token-by-token, avoiding the
+    'Stream disconnected' / RemoteProtocolError that occurs with stream=False
+    on long responses from large models (e.g. deepseek-coder:33b).
+    """
     log(f"  → Calling senior model ({model})...", BLUE)
     try:
-        with httpx.Client() as client:
-            resp = client.post(
+        chunks: list[str] = []
+        # Use a generous read timeout but normal connect timeout.
+        # With streaming, the read timeout applies per-chunk, not to the full response.
+        http_timeout = httpx.Timeout(connect=15.0, read=timeout, write=30.0, pool=5.0)
+        with httpx.Client(timeout=http_timeout) as client:
+            with client.stream(
+                "POST",
                 f"{OLLAMA_BASE_URL}/api/generate",
-                json={"model": model, "prompt": prompt, "stream": False},
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            output = resp.json().get("response", "").strip()
-            log(f"  ✓ Senior model responded ({len(output)} chars)", GREEN)
-            return output
+                json={"model": model, "prompt": prompt, "stream": True},
+            ) as resp:
+                resp.raise_for_status()
+                for raw_line in resp.iter_lines():
+                    if not raw_line:
+                        continue
+                    try:
+                        data = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        continue
+                    chunks.append(data.get("response", ""))
+                    if data.get("done"):
+                        break
+        output = "".join(chunks).strip()
+        log(f"  ✓ Senior model responded ({len(output)} chars)", GREEN)
+        return output
     except httpx.TimeoutException:
         log(f"  ✗ Senior model timed out after {timeout}s", RED)
         return None
@@ -1383,14 +1403,27 @@ async def run_agent(
         subtask.status = "running"
 
         try:
-            response = await client.post(
+            # Use stream=True so the connection stays alive token-by-token,
+            # avoiding disconnects on long responses from large models.
+            chunks: list[str] = []
+            async with client.stream(
+                "POST",
                 f"{OLLAMA_BASE_URL}/api/generate",
-                json={"model": model, "prompt": prompt, "stream": False},
+                json={"model": model, "prompt": prompt, "stream": True},
                 timeout=agent_timeout,
-            )
-            response.raise_for_status()
-            result = response.json()
-            subtask.output = result.get("response", "")
+            ) as response:
+                response.raise_for_status()
+                async for raw_line in response.aiter_lines():
+                    if not raw_line:
+                        continue
+                    try:
+                        data = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        continue
+                    chunks.append(data.get("response", ""))
+                    if data.get("done"):
+                        break
+            subtask.output = "".join(chunks)
         except httpx.TimeoutException:
             log(f"  ✗ Agent {subtask.id} timed out after {agent_timeout}s", RED)
             subtask.status = "failed"
@@ -1452,7 +1485,8 @@ async def run_all_agents(
         async with semaphore:
             return await run_agent(subtask, project_dir, task.description, model, client, agent_timeout, wip_diff=wip_diff)
 
-    async with httpx.AsyncClient() as client:
+    http_timeout = httpx.Timeout(connect=15.0, read=agent_timeout, write=30.0, pool=5.0)
+    async with httpx.AsyncClient(timeout=http_timeout) as client:
         # Verify Ollama is reachable
         try:
             resp = await client.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
