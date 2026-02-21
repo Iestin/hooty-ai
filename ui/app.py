@@ -8,6 +8,12 @@ import os
 import secrets
 import urllib.request
 from datetime import datetime
+
+try:
+    from ddgs import DDGS as _DDGS
+    _DDG_AVAILABLE = True
+except ImportError:
+    _DDG_AVAILABLE = False
 from flask import Flask, render_template, request, Response, stream_with_context, jsonify
 
 app = Flask(__name__)
@@ -17,6 +23,23 @@ OLLAMA_BASE = "http://localhost:11434"
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
+
+def web_search(query: str, max_results: int = 5) -> str:
+    """Return DuckDuckGo search results as a formatted context block."""
+    if not _DDG_AVAILABLE:
+        return "[Web search unavailable: install duckduckgo-search]"
+    try:
+        results = list(_DDGS().text(query, max_results=max_results))
+    except Exception as e:
+        return f"[Search failed: {e}]"
+    if not results:
+        return f'[No results found for: "{query}"]'
+    lines = [f'Web search results for "{query}":\n']
+    for i, r in enumerate(results, 1):
+        lines.append(f"{i}. {r.get('title', '')}")
+        lines.append(f"   {r.get('body', '')}")
+        lines.append(f"   {r.get('href', '')}\n")
+    return "\n".join(lines)
 
 def _chat_path(chat_id: str) -> str:
     return os.path.join(CHATS_DIR, f"{chat_id}.json")
@@ -175,8 +198,21 @@ def api_chat_message(chat_id):
     if model:
         chat["model"] = model
 
+    # Handle /search command — inject DuckDuckGo results into context
+    search_query = None
+    if content.lower().startswith("/search "):
+        search_query = content[8:].strip()
+
     # effective_content goes to the model; display_content is shown in the UI
-    effective_content = content + extra_text
+    if search_query:
+        search_context = web_search(search_query)
+        effective_content = (
+            f"{search_context}\n"
+            f"Using the search results above, answer this question: {search_query}"
+            + extra_text
+        )
+    else:
+        effective_content = content + extra_text
 
     now = datetime.now().isoformat()
     chat["messages"].append({
