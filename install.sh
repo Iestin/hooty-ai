@@ -42,7 +42,7 @@ ok "venv at $VENV"
 
 step "Installing dependencies (flask, gunicorn)…"
 "$VENV/bin/pip" install --quiet --upgrade pip
-"$VENV/bin/pip" install --quiet flask gunicorn
+"$VENV/bin/pip" install --quiet flask gunicorn ddgs
 ok "flask + gunicorn installed"
 
 # ── 2. Ollama check ───────────────────────────────────────────────────────────
