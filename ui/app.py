@@ -136,21 +136,62 @@ def api_chat_message(chat_id):
     if not chat:
         return jsonify({"error": "Not found"}), 404
 
-    body    = request.get_json(force=True)
-    content = (body.get("content") or "").strip()
-    if not content:
+    # Accept multipart (with files) or plain JSON
+    ct = request.content_type or ""
+    if "multipart" in ct:
+        content        = (request.form.get("content") or "").strip()
+        model          = (request.form.get("model") or "").strip()
+        uploaded_files = request.files.getlist("files")
+    else:
+        body           = request.get_json(force=True)
+        content        = (body.get("content") or "").strip()
+        model          = (body.get("model") or "").strip()
+        uploaded_files = []
+
+    # Process attachments
+    images     = []   # [{b64, mime}] — stored + sent to Ollama vision
+    file_names = []   # display only
+    extra_text = ""   # file contents folded into effective message
+
+    for f in uploaded_files:
+        mime = f.content_type or "application/octet-stream"
+        if mime.startswith("image/"):
+            data = f.read()
+            if len(data) > 20 * 1024 * 1024:   # 20 MB cap
+                continue
+            images.append({"b64": __import__("base64").b64encode(data).decode(), "mime": mime})
+        else:
+            try:
+                text = f.read(512 * 1024).decode("utf-8", errors="replace")  # 512 KB cap
+                file_names.append(f.filename)
+                extra_text += f"\n\n--- {f.filename} ---\n{text}"
+            except Exception:
+                file_names.append(f.filename)
+
+    if not content and not images and not file_names:
         return jsonify({"error": "Empty message"}), 400
 
-    model = body.get("model") or chat.get("model") or ""
+    model = model or chat.get("model") or ""
     if model:
         chat["model"] = model
 
+    # effective_content goes to the model; display_content is shown in the UI
+    effective_content = content + extra_text
+
     now = datetime.now().isoformat()
-    chat["messages"].append({"role": "user", "content": content, "ts": now})
+    chat["messages"].append({
+        "role":            "user",
+        "content":         effective_content,
+        "display_content": content,
+        "images":          images,
+        "file_names":      file_names,
+        "ts":              now,
+    })
 
     # Auto-title from first message
     if chat["title"] == "New Chat" and len(chat["messages"]) == 1:
-        chat["title"] = content[:72] + ("…" if len(content) > 72 else "")
+        title_src = content or (file_names[0] if file_names else "Image")
+        chat["title"] = title_src[:72] + ("…" if len(title_src) > 72 else "")
 
     chat["updated_at"] = now
     _save_chat(chat)
@@ -161,9 +202,17 @@ def api_chat_message(chat_id):
         tokens: list[str] = []
 
         try:
+            # Build Ollama messages — include image b64 where present
+            ollama_msgs = []
+            for m in messages:
+                om = {"role": m["role"], "content": m["content"]}
+                if m.get("images"):
+                    om["images"] = [img["b64"] for img in m["images"]]
+                ollama_msgs.append(om)
+
             payload = json.dumps({
-                "model":    model,
-                "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
+                "model":    chat["model"],
+                "messages": ollama_msgs,
                 "stream":   True,
             }).encode()
             req = urllib.request.Request(
@@ -195,7 +244,7 @@ def api_chat_message(chat_id):
         # Persist assistant reply
         assistant_text = "".join(tokens)
         now2 = datetime.now().isoformat()
-        chat["messages"].append({"role": "assistant", "content": assistant_text, "ts": now2})
+        chat["messages"].append({"role": "assistant", "content": assistant_text, "images": [], "file_names": [], "ts": now2})
         chat["updated_at"] = now2
         _save_chat(chat)
 
