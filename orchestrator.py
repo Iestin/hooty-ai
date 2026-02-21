@@ -1620,7 +1620,7 @@ def build_commit_prompt(
         )
     else:  # github
         pr_instruction = (
-            "4. Create a PR using `gh pr create` with:\n"
+            f"4. Create a PR using `gh pr create --base main --head {plan.branch_name}` with:\n"
             "           - A descriptive title\n"
             "           - A body listing what was implemented and how"
         )
