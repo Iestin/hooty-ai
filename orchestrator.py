@@ -562,18 +562,7 @@ Respond with ONLY the JSON array, no other text."""
         log("ERROR: No issues were created.", RED)
         sys.exit(1)
 
-    first_number = created_numbers[0]
-    log(f"\nPicking up issue #{first_number} for execution...", BLUE)
-
-    issue = _fetch_issue_details(account, project_dir, first_number)
-    _mark_issue_in_progress(account, project_dir, first_number)
-
-    return TaskSource(
-        kind="github",
-        description=f"{issue['title']}\n\n{issue['body']}".strip(),
-        github_issue_number=first_number,
-        github_issue_url=issue["url"],
-    )
+    log(f"\n✓ {len(created_numbers)} issue(s) created. Run individual issues to execute them.", GREEN)
 
 
 def create_tasks_md_from_prompt(prompt: str, project_dir: Path, account: str) -> TaskSource:
@@ -643,16 +632,7 @@ Respond with ONLY the JSON array, no other text."""
             f.write("---\n\n")
     
     log(f"  ✓ Wrote {tasks_file}", GREEN)
-    
-    # Return first task
-    first_task = tasks[0]
-    title = first_task.get("title", "Task 1")
-    description = first_task.get("description", "")
-    
-    return TaskSource(
-        kind="prompt",
-        description=f"{title}\n\n{description}".strip()
-    )
+    log(f"\n✓ {len(tasks)} task(s) written to tasks.md.", GREEN)
 
 
 def create_both_from_prompt(prompt: str, project_dir: Path, account: str) -> TaskSource:
@@ -720,23 +700,7 @@ Respond with ONLY the JSON array, no other text."""
     issue_numbers = _create_or_update_issues(tasks, account, project_dir, "code-conductor-generated")
 
     if issue_numbers:
-        first_number = issue_numbers[0]
-        log(f"\nPicking up issue #{first_number} for execution...", BLUE)
-        issue = _fetch_issue_details(account, project_dir, first_number)
-        _mark_issue_in_progress(account, project_dir, first_number)
-        return TaskSource(
-            kind="github",
-            description=f"{issue['title']}\n\n{issue['body']}".strip(),
-            github_issue_number=first_number,
-            github_issue_url=issue["url"],
-        )
-
-    # Fallback: return the first task as a plain prompt
-    first = tasks[0]
-    return TaskSource(
-        kind="prompt",
-        description=f"{first.get('title', 'Task 1')}\n\n{first.get('body', '')}".strip()
-    )
+        log(f"\n✓ {len(issue_numbers)} issue(s) created. Run individual issues to execute them.", GREEN)
 
 # ── Environment / account helpers ────────────────────────────────────
 
@@ -1784,17 +1748,14 @@ def main() -> None:
         task = resolve_task_source(args.source, project_dir)
         # Route plan modes
         if task.kind == "github-plan":
-            task = create_github_issues_from_prompt(task.description, project_dir, args.account)
-            args.agents = 1
-            log("  GitHub Plan mode: forcing --agents 1 (Claude-only execution)", YELLOW)
+            create_github_issues_from_prompt(task.description, project_dir, args.account)
+            return
         elif task.kind == "tasks-plan":
-            task = create_tasks_md_from_prompt(task.description, project_dir, args.account)
-            args.agents = 1
-            log("  Tasks Plan mode: forcing --agents 1 (Claude-only execution)", YELLOW)
+            create_tasks_md_from_prompt(task.description, project_dir, args.account)
+            return
         elif task.kind == "both-plan":
-            task = create_both_from_prompt(task.description, project_dir, args.account)
-            args.agents = 1
-            log("  Both Plan mode: forcing --agents 1 (Claude-only execution)", YELLOW)
+            create_both_from_prompt(task.description, project_dir, args.account)
+            return
     log(f"Task: {task.description[:200]}{'...' if len(task.description) > 200 else ''}", BOLD)
 
     # ── Step 2: Plan ─────────────────────────────────────────────────
