@@ -1051,20 +1051,42 @@ def senior_commit(
         log("  ℹ Bitbucket PR creation not automated — open one manually in the web UI.", YELLOW)
 
 
+def _fix_invalid_json_escapes(s: str) -> str:
+    """Strip backslashes before characters that aren't valid JSON escape sequences."""
+    valid = set('"\\/ bfnrtu')
+    result = []
+    i = 0
+    while i < len(s):
+        if s[i] == '\\' and i + 1 < len(s) and s[i + 1] not in valid:
+            i += 1  # drop the backslash, keep the next char
+        else:
+            result.append(s[i])
+            i += 1
+    return ''.join(result)
+
+
 def extract_json(text: str) -> Optional[dict | list]:
     """Extract the first JSON object or array from a Claude response."""
-    block_match = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", text, re.DOTALL)
-    if block_match:
+    def try_parse(s: str) -> Optional[dict | list]:
         try:
-            return json.loads(block_match.group(1))
+            return json.loads(s)
         except json.JSONDecodeError:
             pass
+        try:
+            return json.loads(_fix_invalid_json_escapes(s))
+        except json.JSONDecodeError:
+            return None
+
+    block_match = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", text, re.DOTALL)
+    if block_match:
+        result = try_parse(block_match.group(1))
+        if result is not None:
+            return result
 
     for match in re.finditer(r"(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])", text, re.DOTALL):
-        try:
-            return json.loads(match.group(1))
-        except json.JSONDecodeError:
-            continue
+        result = try_parse(match.group(1))
+        if result is not None:
+            return result
 
     return None
 
