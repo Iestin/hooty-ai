@@ -439,12 +439,153 @@
     background: var(--panel);
     padding: 16px 24px;
     display: flex;
-    gap: 10px;
-    align-items: flex-end;
+    flex-direction: column;
+    gap: 0;
     flex-shrink: 0;
   }
 
   .input-area.hidden { display: none; }
+
+  /* Attachment previews strip */
+  .attach-previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 10px;
+  }
+  .attach-previews:empty { display: none; }
+
+  .preview-item {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .preview-img {
+    width: 60px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    display: block;
+  }
+
+  .preview-file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    max-width: 180px;
+    height: 60px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preview-file-icon { font-size: 18px; flex-shrink: 0; }
+  .preview-file-name { overflow: hidden; text-overflow: ellipsis; }
+
+  .preview-remove {
+    position: absolute;
+    top: -6px; right: -6px;
+    width: 18px; height: 18px;
+    background: #444;
+    color: var(--text);
+    border: none;
+    border-radius: 50%;
+    font-size: 11px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transition: background 0.15s;
+  }
+  .preview-remove:hover { background: var(--danger); }
+
+  /* Input row (buttons + textarea) */
+  .input-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+
+  /* Attach button */
+  .attach-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 17px;
+    padding: 0 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    height: 44px;
+    flex-shrink: 0;
+    transition: border-color 0.15s, color 0.15s;
+    line-height: 1;
+  }
+  .attach-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Message image / file display */
+  .msg-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .msg-image {
+    max-width: 320px;
+    max-height: 280px;
+    object-fit: contain;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    display: block;
+    cursor: zoom-in;
+  }
+
+  .msg-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .msg-file-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 9px;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 95vw;
+    max-height: 95vh;
+    object-fit: contain;
+    border-radius: 4px;
+  }
 
   textarea#msg-input {
     flex: 1;
@@ -647,11 +788,23 @@
 
     <!-- Input -->
     <div class="input-area hidden" id="input-area">
-      <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
-      <button class="stop-btn" id="stop-btn">■ Stop</button>
-      <button class="send-btn" id="send-btn">Send</button>
+      <div class="attach-previews" id="attach-previews"></div>
+      <div class="input-row">
+        <button class="attach-btn" id="attach-btn" title="Attach image or file">📎</button>
+        <input type="file" id="attach-input" multiple
+               accept="image/*,text/*,.pdf,.py,.js,.ts,.jsx,.tsx,.json,.yaml,.yml,.md,.sh,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.sql,.csv,.env,.toml,.ini,.xml"
+               style="display:none">
+        <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
+        <button class="stop-btn" id="stop-btn">■ Stop</button>
+        <button class="send-btn" id="send-btn">Send</button>
+      </div>
     </div>
   </main>
+</div>
+
+<!-- Lightbox -->
+<div class="lightbox" id="lightbox">
+  <img id="lightbox-img" src="" alt="">
 </div>
 
 <!-- Rename modal -->
@@ -671,20 +824,26 @@
 let currentChatId = null;
 let currentModel  = '';
 let abortController = null;
-let chats = [];   // summary list (no messages)
+let chats = [];        // summary list (no messages)
+let attachments = [];  // [{type:'image'|'file', file:File, dataUrl:string|null}]
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
-const modelSelect  = document.getElementById('model-select');
-const chatListEl   = document.getElementById('chat-list');
-const messagesEl   = document.getElementById('messages');
-const emptyState   = document.getElementById('empty-state');
-const inputArea    = document.getElementById('input-area');
-const msgInput     = document.getElementById('msg-input');
-const sendBtn      = document.getElementById('send-btn');
-const stopBtn      = document.getElementById('stop-btn');
-const topbarTitle  = document.getElementById('topbar-title');
-const sidebar      = document.getElementById('sidebar');
-const overlay      = document.getElementById('sidebar-overlay');
+const modelSelect    = document.getElementById('model-select');
+const chatListEl     = document.getElementById('chat-list');
+const messagesEl     = document.getElementById('messages');
+const emptyState     = document.getElementById('empty-state');
+const inputArea      = document.getElementById('input-area');
+const msgInput       = document.getElementById('msg-input');
+const sendBtn        = document.getElementById('send-btn');
+const stopBtn        = document.getElementById('stop-btn');
+const topbarTitle    = document.getElementById('topbar-title');
+const sidebar        = document.getElementById('sidebar');
+const overlay        = document.getElementById('sidebar-overlay');
+const attachBtn      = document.getElementById('attach-btn');
+const attachInput    = document.getElementById('attach-input');
+const attachPreviews = document.getElementById('attach-previews');
+const lightbox       = document.getElementById('lightbox');
+const lightboxImg    = document.getElementById('lightbox-img');
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
 // Minimal streaming-safe markdown → HTML (no external deps)
@@ -926,18 +1085,48 @@ async function openChat(id) {
 }
 
 function renderMessages(messages) {
-  // Remove existing message rows (keep empty-state element)
   messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
-
-  messages.forEach(m => appendMessageRow(m.role, m.content));
+  messages.forEach(m => {
+    // Convert stored {b64,mime} images to data URLs for display
+    const displayImages = (m.images || []).map(img =>
+      img.dataUrl || `data:${img.mime};base64,${img.b64}`
+    );
+    appendMessageRow(m.role, m.display_content ?? m.content, {
+      images:    displayImages,
+      fileNames: m.file_names || [],
+    });
+  });
   scrollToBottom();
 }
 
-function appendMessageRow(role, content, streaming = false) {
+// opts: { images: string[] (data URLs), fileNames: string[], streaming: bool }
+function appendMessageRow(role, content, opts = {}) {
+  const { images = [], fileNames = [], streaming = false } = opts;
+
   const div = document.createElement('div');
   div.className = `msg-row ${role}`;
+
+  let imagesHtml = '';
+  if (images.length) {
+    imagesHtml = '<div class="msg-images">' +
+      images.map(src =>
+        `<img class="msg-image" src="${src}" alt="attached image" onclick="openLightbox('${src}')">`
+      ).join('') +
+      '</div>';
+  }
+
+  let filesHtml = '';
+  if (fileNames.length) {
+    filesHtml = '<div class="msg-files">' +
+      fileNames.map(name =>
+        `<span class="msg-file-badge">📄 ${escText(name)}</span>`
+      ).join('') +
+      '</div>';
+  }
+
   div.innerHTML = `
     <div class="msg-role">${role === 'user' ? 'You' : 'Assistant'}</div>
+    ${imagesHtml}${filesHtml}
     <div class="msg-content">${role === 'assistant' && !streaming
       ? renderMarkdown(content)
       : escText(content)
@@ -989,33 +1178,43 @@ async function deleteChat(id) {
 // ── Send message ──────────────────────────────────────────────────────────────
 async function sendMessage() {
   const text = msgInput.value.trim();
-  if (!text || !currentChatId) return;
+  if (!text && !attachments.length) return;
+  if (!currentChatId) return;
   if (!currentModel) { alert('Please select a model.'); return; }
+
+  // Snapshot and clear attachments
+  const snap = [...attachments];
+  attachments = [];
+  renderPreviews();
 
   msgInput.value = '';
   msgInput.style.height = '';
   sendBtn.disabled = true;
-
   emptyState.style.display = 'none';
 
-  // Append user message
-  appendMessageRow('user', text);
+  // Show user message immediately with any attachments
+  const userImages   = snap.filter(a => a.type === 'image').map(a => a.dataUrl);
+  const userFileNames = snap.filter(a => a.type === 'file').map(a => a.file.name);
+  appendMessageRow('user', text, { images: userImages, fileNames: userFileNames });
 
   // Placeholder for assistant
-  const assistantContent = appendMessageRow('assistant', '', true);
+  const assistantContent = appendMessageRow('assistant', '', { streaming: true });
   scrollToBottom();
 
-  // Show stop button
   stopBtn.classList.add('visible');
-
   abortController = new AbortController();
   let rawTokens = '';
+
+  // Build FormData so files travel alongside text
+  const fd = new FormData();
+  fd.append('content', text);
+  fd.append('model', currentModel);
+  for (const att of snap) fd.append('files', att.file, att.file.name);
 
   try {
     const resp = await fetch(`/api/chats/${currentChatId}/message`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: text, model: currentModel }),
+      body: fd,
       signal: abortController.signal,
     });
 
@@ -1119,6 +1318,66 @@ document.getElementById('rename-save').addEventListener('click', async () => {
 document.getElementById('rename-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('rename-save').click();
   if (e.key === 'Escape') document.getElementById('rename-cancel').click();
+});
+
+// ── Attachments ───────────────────────────────────────────────────────────────
+attachBtn.addEventListener('click', () => attachInput.click());
+
+attachInput.addEventListener('change', () => {
+  for (const file of attachInput.files) {
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = e => {
+        attachments.push({ type: 'image', file, dataUrl: e.target.result });
+        renderPreviews();
+      };
+      reader.readAsDataURL(file);
+    } else {
+      attachments.push({ type: 'file', file, dataUrl: null });
+      renderPreviews();
+    }
+  }
+  attachInput.value = ''; // reset so same file can be picked again
+});
+
+function renderPreviews() {
+  attachPreviews.innerHTML = '';
+  attachments.forEach((att, i) => {
+    const item = document.createElement('div');
+    item.className = 'preview-item';
+
+    if (att.type === 'image') {
+      item.innerHTML = `
+        <img class="preview-img" src="${att.dataUrl}" alt="${escAttr(att.file.name)}">
+        <button class="preview-remove" title="Remove">✕</button>
+      `;
+    } else {
+      item.innerHTML = `
+        <div class="preview-file">
+          <span class="preview-file-icon">📄</span>
+          <span class="preview-file-name">${escText(att.file.name)}</span>
+        </div>
+        <button class="preview-remove" title="Remove">✕</button>
+      `;
+    }
+
+    item.querySelector('.preview-remove').addEventListener('click', () => {
+      attachments.splice(i, 1);
+      renderPreviews();
+    });
+
+    attachPreviews.appendChild(item);
+  });
+}
+
+// ── Lightbox ──────────────────────────────────────────────────────────────────
+function openLightbox(src) {
+  lightboxImg.src = src;
+  lightbox.classList.add('open');
+}
+lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') lightbox.classList.remove('open');
 });
 
 // ── Mobile sidebar toggle ─────────────────────────────────────────────────────
