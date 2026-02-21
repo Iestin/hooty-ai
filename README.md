@@ -1,4 +1,4 @@
-# Cove
+# Cove Chat
 
 A local chat UI for [Ollama](https://ollama.com) models. Runs on your machine, accessible from any device on your network.
 
@@ -21,8 +21,8 @@ A local chat UI for [Ollama](https://ollama.com) models. Runs on your machine, a
 ## Install
 
 ```bash
-git clone https://github.com/Iestin/cove.git ~/cove
-bash ~/cove/install.sh
+git clone https://github.com/Iestin/cove-chat.git ~/cove-chat
+bash ~/cove-chat/install.sh
 ```
 
 Then open [http://localhost:7843](http://localhost:7843).
@@ -51,10 +51,10 @@ See the in-app **Model Guide** (`/help`) for a full breakdown.
 
 ```bash
 # Toggle on/off
-bash ~/cove/startup.sh
+bash ~/cove-chat/startup.sh
 ```
 
-Logs: `tail -f /tmp/cove.log`
+Logs: `tail -f /tmp/cove-chat.log`
 
 ## Access from other devices
 

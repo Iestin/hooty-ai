@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Model Guide — Cove</title>
+<title>Model Guide — Cove Chat</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
 
@@ -335,14 +335,14 @@
 <body>
 
 <header>
-  <a href="/" class="logo"><span class="logo-dot"></span>Cove</a>
+  <a href="/" class="logo"><span class="logo-dot"></span>Cove Chat</a>
   <a href="/" class="back-link">← Back to chat</a>
 </header>
 
 <div class="page">
 
   <div class="page-title">Model Guide</div>
-  <p class="page-sub">Which model to pick for your task — covering both Cove chat models and Code Conductor coding models.</p>
+  <p class="page-sub">Which model to pick for your task — covering both Cove Chat models and Code Conductor coding models.</p>
 
   <!-- Quick reference -->
   <div class="quick-ref">
@@ -454,10 +454,10 @@
     </table>
   </div>
 
-  <!-- Cove chat models -->
+  <!-- Cove Chat models -->
   <div class="section">
     <div class="section-header">
-      <span class="section-title">Cove — Chat models</span>
+      <span class="section-title">Cove Chat — Chat models</span>
       <span class="section-note">General discussion, image reading, language learning</span>
     </div>
 
@@ -703,8 +703,8 @@
     </div>
     <div class="model-card" style="grid-template-columns:1fr;">
       <div class="model-left" style="gap:14px;">
-        <p class="model-desc"><strong>Ollama only loads one model at a time.</strong> When you switch models in Cove, the previous one is unloaded automatically. You don't need to manage RAM manually.</p>
-        <p class="model-desc"><strong>Code Conductor and Cove share Ollama.</strong> If Code Conductor is running a job, it may have a large coder model loaded. Switching to Cove will unload it — consider waiting until the job finishes before switching.</p>
+        <p class="model-desc"><strong>Ollama only loads one model at a time.</strong> When you switch models in Cove Chat, the previous one is unloaded automatically. You don't need to manage RAM manually.</p>
+        <p class="model-desc"><strong>Code Conductor and Cove Chat share Ollama.</strong> If Code Conductor is running a job, it may have a large coder model loaded. Switching to Cove Chat will unload it — consider waiting until the job finishes before switching.</p>
         <p class="model-desc"><strong>qwen3:8b thinking mode.</strong> Start your message with <code>/think</code> to activate step-by-step reasoning. This makes responses slower but much more careful — useful for tricky grammar questions, logic puzzles, or complex explanations.</p>
         <p class="model-desc"><strong>For image reading</strong>, paste or drop an image into the chat when using <code>gemma3:12b</code> or <code>qwen2.5vl:7b</code>. Text-only models will ignore image attachments.</p>
       </div>
