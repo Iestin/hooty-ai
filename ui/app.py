@@ -20,10 +20,11 @@ from flask import Flask, render_template, request, Response, stream_with_context
 
 app = Flask(__name__)
 
-CONDUCTOR_PATH = os.path.expanduser("~/code-conductor/orchestrator.py")
-PROJECTS_BASE = os.path.expanduser("~/projects")
-RUNS_DIR = os.path.expanduser("~/code-conductor/runs")
-CONTEXT_FILE = os.path.expanduser("~/code-conductor/prompt_context.json")
+CONDUCTOR_PATH    = os.path.expanduser("~/code-conductor/orchestrator.py")
+PROJECTS_BASE     = os.path.expanduser("~/projects")
+RUNS_DIR          = os.path.expanduser("~/code-conductor/runs")
+CONTEXT_FILE      = os.path.expanduser("~/code-conductor/prompt_context.json")
+CONVERSATIONS_DIR = os.path.expanduser("~/code-conductor/conversations")
 
 DEFAULT_AGENT_QUALITY_REQUIREMENTS = """\
 1. CORRECTNESS — The code must work completely. No placeholders, no TODO stubs,
@@ -70,6 +71,11 @@ def _find(name, *fallbacks):
 
 _DOCKER = _find("docker", "/usr/local/bin/docker", "/usr/bin/docker", "/opt/homebrew/bin/docker")
 _TMUX   = _find("tmux",   "/usr/local/bin/tmux",   "/usr/bin/tmux",   "/opt/homebrew/bin/tmux")
+_CLAUDE = _find("claude",
+                "/usr/local/bin/claude",
+                "/opt/homebrew/bin/claude",
+                os.path.expanduser("~/.npm-global/bin/claude"),
+                os.path.expanduser("~/.local/bin/claude"))
 
 MODELS = [
     "deepseek-coder:6.7b",
@@ -411,12 +417,25 @@ def api_context_reset():
         json.dump(defaults, f, indent=2)
     return jsonify(defaults)
 
+@app.route("/api/run-config")
+def api_run_config():
+    path = os.path.expanduser("~/code-conductor/run_config.json")
+    if os.path.exists(path):
+        try:
+            return jsonify(json.loads(open(path).read()))
+        except Exception:
+            pass
+    return jsonify({})
+
 @app.route("/api/models")
 def api_models():
     try:
         with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=3) as resp:
             data = json.loads(resp.read())
-        names = sorted(m["name"] for m in data.get("models", []))
+        names = sorted(
+            m["name"] for m in data.get("models", [])
+            if "coder" in m["name"].lower()
+        )
         return jsonify(names)
     except Exception:
         return jsonify([])
@@ -484,6 +503,13 @@ def _run_inner():
     if mode == "plan":
         agents = "1"
         no_pr = False
+
+    # Validate required fields before launching
+    if mode == "task":
+        if source_type == "prompt" and not prompt:
+            return jsonify({"ok": False, "error": "Prompt is required"}), 400
+        if source_type == "file" and not task_file:
+            return jsonify({"ok": False, "error": "File path is required when source is 'file'"}), 400
 
     # Determine source based on mode and plan output format
     if mode == "plan":
@@ -854,6 +880,243 @@ def clone():
     return Response(stream_with_context(generate()),
                     mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+# ─── Chat / Conversation helpers ──────────────────────────────────────────────
+
+def _build_chat_env(account: str) -> dict:
+    """Build environment dict routing Claude and gh to the correct account credentials."""
+    env = os.environ.copy()
+    home = os.path.expanduser("~")
+    extra_paths = [
+        os.path.join(home, ".npm-global", "bin"),
+        os.path.join(home, ".local", "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ]
+    current_path = env.get("PATH", "")
+    env["PATH"] = ":".join(p for p in extra_paths if p not in current_path.split(":")) \
+                  + (":" + current_path if current_path else "")
+    env["CLAUDE_CONFIG_DIR"] = os.path.join(home, f".claude-{account}")
+    env["GH_CONFIG_DIR"]     = os.path.join(home, ".config", f"gh-{account}")
+    return env
+
+def get_conversation(conv_id: str) -> dict | None:
+    path = os.path.join(CONVERSATIONS_DIR, f"{conv_id}.json")
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (json.JSONDecodeError, IOError):
+        return None
+
+def save_conversation(conv: dict) -> None:
+    os.makedirs(CONVERSATIONS_DIR, exist_ok=True)
+    path = os.path.join(CONVERSATIONS_DIR, f"{conv['id']}.json")
+    with open(path, "w") as f:
+        json.dump(conv, f, indent=2)
+
+def get_all_conversations() -> list[dict]:
+    os.makedirs(CONVERSATIONS_DIR, exist_ok=True)
+    convs = []
+    for path in glob.glob(os.path.join(CONVERSATIONS_DIR, "*.json")):
+        try:
+            with open(path) as f:
+                conv = json.load(f)
+            # Omit messages from list view for efficiency
+            convs.append({k: v for k, v in conv.items() if k != "messages"})
+        except (json.JSONDecodeError, IOError):
+            continue
+    convs.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
+    return convs
+
+# ─── Chat routes ──────────────────────────────────────────────────────────────
+
+@app.route("/chat")
+def chat_page():
+    return render_template("chat.html")
+
+@app.route("/api/conversations")
+def api_conversations_list():
+    return jsonify(get_all_conversations())
+
+@app.route("/api/conversations", methods=["POST"])
+def api_conversation_create():
+    body    = request.get_json(force=True)
+    account = body.get("account", "personal")
+    project = body.get("project", "")   # project name, not full path
+    # Resolve full path server-side so the client never needs to know PROJECTS_BASE
+    project_dir = os.path.join(PROJECTS_BASE, account, project) if project else ""
+    now  = datetime.now().isoformat()
+    conv = {
+        "id":          generate_job_id(),
+        "title":       body.get("title", "New Chat"),
+        "model":       body.get("model", "deepseek-coder:6.7b"),
+        "account":     account,
+        "project_dir": project_dir,
+        "messages":    [],
+        "created_at":  now,
+        "updated_at":  now,
+    }
+    save_conversation(conv)
+    return jsonify(conv)
+
+@app.route("/api/conversations/<conv_id>")
+def api_conversation_get(conv_id):
+    conv = get_conversation(conv_id)
+    if not conv:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify(conv)
+
+@app.route("/api/conversations/<conv_id>", methods=["DELETE"])
+def api_conversation_delete(conv_id):
+    path = os.path.join(CONVERSATIONS_DIR, f"{conv_id}.json")
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    return jsonify({"ok": True})
+
+@app.route("/api/conversations/<conv_id>/title", methods=["PATCH"])
+def api_conversation_rename(conv_id):
+    conv = get_conversation(conv_id)
+    if not conv:
+        return jsonify({"error": "Not found"}), 404
+    body = request.get_json(force=True)
+    conv["title"] = body.get("title", conv["title"])
+    save_conversation(conv)
+    return jsonify({"ok": True})
+
+@app.route("/api/conversations/<conv_id>/message", methods=["POST"])
+def api_conversation_message(conv_id):
+    conv = get_conversation(conv_id)
+    if not conv:
+        return jsonify({"error": "Not found"}), 404
+
+    body         = request.get_json(force=True)
+    user_content = (body.get("content") or "").strip()
+    if not user_content:
+        return jsonify({"error": "Empty message"}), 400
+
+    now = datetime.now().isoformat()
+    conv["messages"].append({"role": "user", "content": user_content, "timestamp": now})
+    # Auto-title: use first user message if title is still default
+    if conv["title"] == "New Chat" and len(conv["messages"]) == 1:
+        conv["title"] = user_content[:60] + ("…" if len(user_content) > 60 else "")
+    conv["updated_at"] = now
+    save_conversation(conv)
+
+    model       = conv["model"]
+    account     = conv["account"]
+    project_dir = conv.get("project_dir", "")
+    messages    = conv["messages"]
+
+    def generate():
+        assistant_tokens = []
+
+        if model == "claude":
+            # ── Claude Code CLI ──────────────────────────────────────────
+            system_parts = ["You are a helpful AI assistant for software development."]
+            if project_dir and os.path.isdir(project_dir):
+                system_parts.append(f"You are helping with the project at: {project_dir}")
+                claude_md = os.path.join(project_dir, "CLAUDE.md")
+                if os.path.exists(claude_md):
+                    try:
+                        content = open(claude_md).read()[:3000]
+                        system_parts.append(f"Project context (CLAUDE.md):\n{content}")
+                    except IOError:
+                        pass
+
+            history_lines = []
+            for msg in messages[:-1]:   # all but the latest user message
+                role = "User" if msg["role"] == "user" else "Assistant"
+                history_lines.append(f"{role}: {msg['content']}")
+
+            prompt = "\n".join(system_parts)
+            if history_lines:
+                prompt += "\n\nConversation so far:\n" + "\n\n".join(history_lines)
+            prompt += f"\n\nUser: {user_content}\n\nAssistant:"
+
+            env = _build_chat_env(account)
+            cwd = project_dir if project_dir and os.path.isdir(project_dir) \
+                  else os.path.expanduser("~")
+            proc = subprocess.Popen(
+                [_CLAUDE, "--dangerously-skip-permissions", "--print", "-p", prompt],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, bufsize=1, env=env, cwd=cwd,
+            )
+            for line in proc.stdout:
+                assistant_tokens.append(line)
+                yield f"data: {json.dumps({'token': line})}\n\n"
+            proc.wait()
+            if proc.returncode != 0:
+                err = proc.stderr.read()[:300]
+                err_token = f"\n[Claude error: {err}]"
+                assistant_tokens.append(err_token)
+                yield f"data: {json.dumps({'token': err_token})}\n\n"
+
+        else:
+            # ── Ollama /api/chat ─────────────────────────────────────────
+            ollama_messages = []
+            system_content  = "You are a helpful AI assistant for software development."
+            if project_dir and os.path.isdir(project_dir):
+                system_content += f"\nYou are helping with the project at: {project_dir}"
+                claude_md = os.path.join(project_dir, "CLAUDE.md")
+                if os.path.exists(claude_md):
+                    try:
+                        content = open(claude_md).read()[:3000]
+                        system_content += f"\n\nProject context (CLAUDE.md):\n{content}"
+                    except IOError:
+                        pass
+            ollama_messages.append({"role": "system", "content": system_content})
+            for msg in messages:
+                ollama_messages.append({"role": msg["role"], "content": msg["content"]})
+
+            try:
+                req_data = json.dumps({
+                    "model": model, "messages": ollama_messages, "stream": True
+                }).encode()
+                req = urllib.request.Request(
+                    "http://localhost:11434/api/chat",
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=300) as resp:
+                    for raw_line in resp:
+                        raw_line = raw_line.decode().strip()
+                        if not raw_line:
+                            continue
+                        try:
+                            data = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            continue
+                        token = data.get("message", {}).get("content", "")
+                        if token:
+                            assistant_tokens.append(token)
+                            yield f"data: {json.dumps({'token': token})}\n\n"
+                        if data.get("done"):
+                            break
+            except Exception as e:
+                err_token = f"[Ollama error: {e}]"
+                assistant_tokens.append(err_token)
+                yield f"data: {json.dumps({'token': err_token})}\n\n"
+
+        # Save completed assistant message
+        assistant_content = "".join(assistant_tokens)
+        now2 = datetime.now().isoformat()
+        conv["messages"].append({"role": "assistant", "content": assistant_content, "timestamp": now2})
+        conv["updated_at"] = now2
+        save_conversation(conv)
+
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
+    return Response(stream_with_context(generate()),
+                    mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=7842, debug=False, threaded=True)

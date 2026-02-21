@@ -221,6 +221,7 @@
     <a href="/jobs" class="nav-link">Jobs</a>
     <a href="/accounts" class="nav-link">Accounts</a>
     <a href="/context" class="nav-link">Context</a>
+    <a href="/chat" class="nav-link">Chat</a>
   </nav>
   <div class="header-actions">
     <button class="header-btn" id="open-create">+ New Project</button>
@@ -260,7 +261,7 @@
 
         <div id="panel-file" class="source-panel">
           <label>Task file path</label>
-          <input type="text" name="task_file" placeholder="~/tasks/my-task.md">
+          <input type="text" name="task_file" placeholder="tasks.md">
         </div>
 
         <div id="panel-github" class="source-panel">
@@ -417,32 +418,47 @@
   // ── All projects data from server ──
   const allProjects = {};
 
-  // Load Ollama models dynamically
-  fetch('/api/models').then(r => r.json()).then(models => {
-    const sel = document.getElementById('model-select');
-    const seniorSel = document.getElementById('senior-model-select');
-    const preferred = 'qwen3-coder:30b';
+  // Load saved config, models, and accounts in parallel then apply saved defaults
+  Promise.all([
+    fetch('/api/run-config').then(r => r.json()).catch(() => ({})),
+    fetch('/api/models').then(r => r.json()).catch(() => []),
+    fetch('/api/accounts').then(r => r.json()).catch(() => []),
+  ]).then(([cfg, models, accounts]) => {
     const fallback = 'deepseek-coder:6.7b';
 
+    // ── Model dropdowns ──
+    const sel       = document.getElementById('model-select');
+    const seniorSel = document.getElementById('senior-model-select');
+    const savedModel       = cfg.model        || '';
+    const savedSeniorModel = cfg.senior_model || '';
+
     if (models.length === 0) {
-      sel.innerHTML = '<option value="' + fallback + '">' + fallback + '</option>';
+      sel.innerHTML = `<option value="${fallback}">${fallback}</option>`;
     } else {
       sel.innerHTML = models.map(m =>
-        `<option value="${m}"${m === preferred || (models.indexOf(m) === 0 && !models.includes(preferred)) ? ' selected' : ''}>${m}</option>`
+        `<option value="${m}"${m === savedModel || (!savedModel && models.indexOf(m) === 0) ? ' selected' : ''}>${m}</option>`
       ).join('');
       if (!sel.value) sel.options[0].selected = true;
     }
 
-    // Senior model — same list with a "None" option prepended
-    const seniorPreferred = 'qwen3-coder:30b';
     seniorSel.innerHTML = '<option value="">None — use Claude only</option>' +
       models.map(m =>
-        `<option value="${m}"${m === seniorPreferred ? ' selected' : ''}>${m}</option>`
+        `<option value="${m}"${m === savedSeniorModel ? ' selected' : ''}>${m}</option>`
       ).join('');
-  });
 
-  // Load accounts and projects dynamically on page load
-  fetch('/api/accounts').then(r => r.json()).then(accounts => {
+    // ── Agents / timeout ──
+    if (cfg.agents        != null) document.getElementById('agents-input').value = cfg.agents;
+    if (cfg.agent_timeout != null) document.querySelector('input[name="agent_timeout"]').value = cfg.agent_timeout;
+
+    // ── Checkboxes ──
+    if (cfg.no_pr)     document.querySelector('input[name="no_pr"]').checked     = true;
+    if (cfg.no_claude) {
+      const cb = document.getElementById('no-claude-checkbox');
+      cb.checked = true;
+      cb.dispatchEvent(new Event('change'));
+    }
+
+    // ── Accounts ──
     const accountSelects = [
       document.getElementById('account-select'),
       document.getElementById('create-account'),
@@ -451,10 +467,11 @@
     accountSelects.forEach(sel => {
       if (!sel) return;
       sel.innerHTML = accounts.map(a =>
-        `<option value="${a.name}">${a.name} (${a.platform})</option>`
+        `<option value="${a.name}"${a.name === cfg.account ? ' selected' : ''}>${a.name} (${a.platform})</option>`
       ).join('');
     });
 
+    // ── Projects ──
     return Promise.all(
       accounts.map(a =>
         fetch(`/api/projects/${a.name}`).then(r => r.json()).then(projects => {
@@ -505,6 +522,19 @@
   // ── Account → project dropdown ──
   const accountSelect  = document.getElementById('account-select');
   const projectSelect  = document.getElementById('project-select');
+  const taskFileInput  = document.querySelector('input[name="task_file"]');
+
+  function updateTaskFilePath() {
+    const account = accountSelect.value;
+    const project = projectSelect.value;
+    if (account && project) {
+      taskFileInput.placeholder = `~/projects/${account}/${project}/tasks.md`;
+      if (!taskFileInput.value) taskFileInput.value = 'tasks.md';
+    } else {
+      taskFileInput.placeholder = 'tasks.md';
+      if (taskFileInput.value === 'tasks.md') taskFileInput.value = '';
+    }
+  }
 
   accountSelect.addEventListener('change', () => {
     const projects = allProjects[accountSelect.value] || [];
@@ -514,7 +544,10 @@
       o.value = o.textContent = p;
       projectSelect.appendChild(o);
     });
+    updateTaskFilePath();
   });
+
+  projectSelect.addEventListener('change', updateTaskFilePath);
 
   // ── Local-only toggle ──
   const noClaudeCheckbox  = document.getElementById('no-claude-checkbox');
@@ -560,7 +593,7 @@
       } else {
         runBtn.disabled = false;
         runBtn.textContent = '▶ Run Orchestrator';
-        alert('Failed to start job');
+        alert('Failed to start job: ' + (data.error || 'unknown error'));
       }
     } catch (err) {
       runBtn.disabled = false;

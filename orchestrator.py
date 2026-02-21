@@ -62,7 +62,8 @@ CLAUDE_TIMEOUT = 600   # seconds to wait for a Claude Code subprocess
 AGENT_TIMEOUT  = 180   # seconds to wait for a single Ollama agent
 MAX_RETRIES    = 1     # how many times to retry a broken agent response
 
-CONTEXT_FILE = Path.home() / "code-conductor" / "prompt_context.json"
+CONTEXT_FILE   = Path.home() / "code-conductor" / "prompt_context.json"
+RUN_CONFIG_FILE = Path.home() / "code-conductor" / "run_config.json"
 
 DEFAULT_AGENT_QUALITY_REQUIREMENTS = """\
 1. CORRECTNESS — The code must work completely. No placeholders, no TODO stubs,
@@ -123,6 +124,31 @@ def load_prompt_context() -> dict:
         "agent_quality_requirements": DEFAULT_AGENT_QUALITY_REQUIREMENTS,
         "review_instructions": DEFAULT_REVIEW_INSTRUCTIONS,
     }
+
+def load_run_config() -> dict:
+    """Load persisted run settings, returning empty dict if file missing or invalid."""
+    if RUN_CONFIG_FILE.exists():
+        try:
+            return json.loads(RUN_CONFIG_FILE.read_text())
+        except Exception:
+            pass
+    return {}
+
+def save_run_config(args) -> None:
+    """Persist run settings for the next invocation."""
+    config = {
+        "model":         args.model,
+        "senior_model":  args.senior_model,
+        "agents":        args.agents,
+        "agent_timeout": args.agent_timeout,
+        "no_pr":         args.no_pr,
+        "no_claude":     args.no_claude,
+        "account":       args.account,
+    }
+    try:
+        RUN_CONFIG_FILE.write_text(json.dumps(config, indent=2))
+    except Exception as e:
+        log(f"  ⚠ Could not save run config: {e}", YELLOW)
 
 # ── IMPORTANT: Claude Code CLI flags ──
 # These flags MUST match your installed version of Claude Code.
@@ -240,7 +266,13 @@ def resolve_task_source(source_arg: str, project_dir: Path) -> TaskSource:
 
     if source_arg.startswith("file:"):
         path_str = source_arg[len("file:"):]
+        if not path_str.strip():
+            log("ERROR: --source file: requires a file path (e.g. file:tasks.md)", RED)
+            sys.exit(1)
         task_file = Path(path_str) if Path(path_str).is_absolute() else project_dir / path_str
+        if task_file.is_dir():
+            log(f"ERROR: {task_file} is a directory, not a file. Provide a path to a .md or .txt file.", RED)
+            sys.exit(1)
         if not task_file.exists():
             log(f"ERROR: Task file not found: {task_file}", RED)
             sys.exit(1)
@@ -1725,7 +1757,9 @@ def main() -> None:
                         help="Account name — must match a ~/.claude-<name> credential directory (default: personal)")
     parser.add_argument("--dry-run",     action="store_true", help="Plan only — don't run agents or commit")
     parser.add_argument("--no-pr",       action="store_true", help="Commit but skip PR creation")
+    parser.set_defaults(**load_run_config())
     args = parser.parse_args()
+    save_run_config(args)
 
     if args.no_claude and not args.senior_model:
         log("ERROR: --no-claude requires --senior-model to be set.", RED)
