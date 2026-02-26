@@ -332,6 +332,11 @@ def proxy_tags() -> Response:
     return _forward_to_ollama("/api/tags", None, stream=False, method="GET")
 
 
+def proxy_show(body: dict) -> Response:
+    """Proxy /api/show to Ollama (model info/existence check)."""
+    return _forward_to_ollama("/api/show", body, stream=False)
+
+
 def proxy_pull(body: dict) -> Response:
     """Proxy model pull to Ollama (streamed)."""
     return _forward_to_ollama("/api/pull", body, stream=True)
