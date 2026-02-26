@@ -153,6 +153,12 @@ def api_tags():
     return proxy.proxy_tags()
 
 
+@app.route("/api/show", methods=["POST"])
+def api_show():
+    body = request.get_json(force=True)
+    return proxy.proxy_show(body)
+
+
 # ── Startup ──────────────────────────────────────────────────────────
 
 def init_app():

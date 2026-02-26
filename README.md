@@ -1,28 +1,30 @@
-# hooty-ai
+# Hooty AI
 
-Centralized AI model management service for local LLMs. Sits between your apps (Cove Chat, Code Conductor, etc.) and [Ollama](https://ollama.com), adding tool execution, web search, persistent memory, smart routing, and system prompt injection — so every model becomes more intelligent regardless of its native capabilities.
+Centralized AI model management service for local LLMs. Sits between your apps and [Ollama](https://ollama.com), adding tool execution, web search, persistent memory, smart routing, and system prompt injection — so every model becomes more capable regardless of its native features.
 
 ```
-Your Apps (Cove Chat, etc.)
+Your Apps (Cove Chat, Code Conductor, etc.)
         |
         v
-   hooty-ai (:7840)        <-- system prompts, tools, routing, memory
+   Hooty AI                   <-- system prompts, tools, routing, memory
         |
         v
-   Ollama (:11434)          <-- raw model inference
+   Ollama (:11434)            <-- raw model inference
 ```
+
+Any app that talks to Ollama can point to Hooty AI instead by setting the `OLLAMA_BASE` environment variable. Hooty AI is a transparent, Ollama-compatible proxy.
 
 ## Features
 
 ### Tool Execution (10 tools)
 
-hooty-ai gives local models real capabilities through two strategies:
+Hooty AI gives local models real capabilities through two strategies:
 
 **Strategy 1 — Tool-calling loop** (for models with native tool support, e.g. `qwen3:8b`):
-The model receives tool definitions and can call them directly. hooty-ai executes the tool, feeds results back, and loops until the model produces a final text response. Up to 5 rounds per request.
+The model receives tool definitions and can call them directly. Hooty AI executes the tool, feeds results back, and loops until the model produces a final text response. Up to 5 rounds per request.
 
 **Strategy 2 — Auto-enhance context injection** (for all other models, e.g. `gemma3:12b`, `cogito:8b`):
-hooty-ai analyzes the user's message *before* sending it to the model. If it detects a question needing current info, a math expression, a URL, or a file path, it proactively runs the relevant tool and injects the results into the system prompt. The model sees the results as context and uses them naturally. No tool-calling capability required.
+Hooty AI analyzes the user's message *before* sending it to the model. If it detects a question needing current info, a math expression, a URL, or a file path, it proactively runs the relevant tool and injects the results into the system prompt. The model sees the results as context and uses them naturally. No tool-calling capability required.
 
 | Tool | Description | Auto-enhance trigger |
 |------|-------------|---------------------|
@@ -39,10 +41,10 @@ hooty-ai analyzes the user's message *before* sending it to the model. If it det
 
 ### Smart Model Routing
 
-hooty-ai can automatically pick the best model for a task based on the message content:
+Hooty AI can automatically pick the best model for a task based on the message content:
 
 ```
-POST /api/route?message=fix this python bug
+GET /api/route?message=fix this python bug
 → {"model": "qwen2.5-coder:14b", "task_type": "coding", "auto_detected": true}
 ```
 
@@ -77,7 +79,7 @@ The prompt is merged with any existing system message from the client, so downst
 
 ### Capability Validation
 
-If a client sends images to a non-vision model, hooty-ai returns a helpful error suggesting vision-capable alternatives instead of letting the request fail silently at Ollama.
+If a client sends images to a non-vision model, Hooty AI returns a helpful error suggesting vision-capable alternatives instead of letting the request fail silently at Ollama.
 
 ## Architecture
 
@@ -128,7 +130,7 @@ hooty-ai/
 ### Prerequisites
 
 - Python 3.9+
-- [Ollama](https://ollama.com) installed and running on port 11434
+- [Ollama](https://ollama.com) installed and running
 - At least one model pulled (`ollama pull qwen3:8b`)
 
 ### Quick start
@@ -147,7 +149,7 @@ cd ~/hooty-ai
 .venv/bin/python app.py
 ```
 
-The server starts on `http://localhost:7840`.
+The server starts on the port defined in `config.py` (default: `7840`).
 
 ### Dependencies
 
@@ -161,6 +163,18 @@ Installed automatically by `install.sh`:
 | `trafilatura` | Webpage text extraction |
 
 ## Configuration
+
+### `config.py`
+
+Key settings:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `HOST` | `0.0.0.0` | Bind address |
+| `PORT` | `7840` | Server port |
+| `OLLAMA_BASE` | `http://localhost:11434` | Upstream Ollama URL (env: `OLLAMA_BASE`) |
+| `OLLAMA_TIMEOUT` | `300` | Request timeout in seconds |
+| `MAX_TOOL_ROUNDS` | `5` | Max tool-calling loop iterations |
 
 ### `data/rules.yaml`
 
@@ -198,7 +212,7 @@ files:
 
 ### Web search API key
 
-hooty-ai uses Brave Search (free tier: 2000 queries/month) with DuckDuckGo as fallback.
+Hooty AI uses Brave Search (free tier: 2000 queries/month) with DuckDuckGo as fallback.
 
 Set your Brave API key via any of:
 1. Environment variable: `BRAVE_API_KEY=your_key`
@@ -209,7 +223,7 @@ If no Brave key is set, DuckDuckGo is used automatically.
 
 ## API Reference
 
-hooty-ai is a drop-in Ollama proxy. Any app that talks to Ollama can point to hooty-ai instead (change port from 11434 to 7840).
+Hooty AI is a drop-in Ollama proxy. Any app that talks to Ollama can point to Hooty AI instead by setting `OLLAMA_BASE` to Hooty AI's address (e.g. `http://localhost:7840`).
 
 ### Ollama-compatible endpoints
 
@@ -218,8 +232,9 @@ hooty-ai is a drop-in Ollama proxy. Any app that talks to Ollama can point to ho
 | `/api/chat` | POST | Chat with tool execution + system prompt injection |
 | `/api/generate` | POST | Text generation with system prompt injection |
 | `/api/tags` | GET | List models (proxied from Ollama) |
+| `/api/show` | POST | Model info/existence check (proxied from Ollama) |
 
-### hooty-ai management endpoints
+### Hooty AI management endpoints
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -250,7 +265,27 @@ curl -X POST localhost:7840/api/chat \
   -d '{"model":"gemma3:12b","messages":[{"role":"user","content":"what is today'\''s date?"}],"stream":false}'
 ```
 
-Both return the correct date. The first uses the `get_current_datetime` tool natively. The second has the datetime injected into its system prompt by hooty-ai.
+Both return the correct date. The first uses the `get_current_datetime` tool natively. The second has the datetime injected into its system prompt by Hooty AI.
+
+## Connecting downstream apps
+
+Any app that uses the Ollama API can be routed through Hooty AI by setting the `OLLAMA_BASE` environment variable to Hooty AI's address. The app doesn't need any code changes — Hooty AI is a transparent proxy that adds capabilities on top.
+
+For example, if Hooty AI runs on port 7840:
+
+```bash
+# Set before running your app, or in its LaunchAgent/systemd config
+export OLLAMA_BASE=http://localhost:7840
+```
+
+Both [Cove Chat](https://github.com/Iestin/cove-chat) and [Code Conductor](https://github.com/Iestin/code-conductor) support this environment variable and default to standard Ollama (`localhost:11434`) when it's not set.
+
+When routed through Hooty AI, downstream apps gain:
+1. System prompt injection (date awareness, user preferences)
+2. Web search and tool execution
+3. Persistent memory across conversations
+4. Model-specific parameter defaults
+5. Capability validation
 
 ## Security
 
@@ -289,7 +324,7 @@ Safe modules like `math`, `json`, `collections`, `datetime`, `itertools`, `re`, 
 
 ## Dashboard
 
-Access the web dashboard at `http://localhost:7840`:
+Access the web dashboard at the configured port (default `http://localhost:7840`):
 
 - **Models tab:** View all models, their capabilities, memory usage, and parameters. Pull new models, edit profiles, delete models.
 - **Rules tab:** Edit the system prompt, user name, and timezone.
@@ -310,15 +345,3 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.hooty.ai.plist
 # Manual run (foreground)
 cd ~/hooty-ai && .venv/bin/python app.py
 ```
-
-## How it works with Cove Chat
-
-Cove Chat is configured to use `http://localhost:7840` as its Ollama endpoint (instead of the default `:11434`). This means every Cove Chat request flows through hooty-ai, gaining:
-
-1. System prompt injection (date awareness, user preferences)
-2. Web search and tool execution
-3. Persistent memory across conversations
-4. Model-specific parameter defaults
-5. Capability validation
-
-No changes needed in Cove Chat — hooty-ai is a transparent proxy.
