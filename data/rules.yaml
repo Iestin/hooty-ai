@@ -1,0 +1,29 @@
+user:
+  name: ""
+  timezone: America/Toronto
+
+system_instructions: |
+  You are a helpful AI assistant running locally.
+  Be concise and direct. Cite sources when using search results.
+  Today is {date} ({day_of_week}).
+
+routing:
+  default: qwen3:8b
+  coding: qwen2.5-coder:14b
+  vision: qwen2.5vl:7b
+  reasoning: cogito:8b
+
+capability_defaults:
+  tool_calling: [qwen3]
+  thinking: [qwen3]
+  vision: [qwen2.5vl]
+
+search:
+  enabled: true
+  auto_search: true  # proactive search for non-tool-calling models
+
+files:
+  allowed_paths:
+    - ~/Documents
+    - ~/Desktop
+    - ~/Downloads

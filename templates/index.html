@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>hooty-ai</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg:        #0d0d0d;
+    --panel:     #141414;
+    --panel2:    #1a1a1a;
+    --border:    #2a2a2a;
+    --accent:    #60b4ff;
+    --accent-dim:#60b4ff22;
+    --accent-hover:#78c4ff;
+    --text:      #e8e8e8;
+    --text-dim:  #666;
+    --text-mid:  #999;
+    --danger:    #ff4d4d;
+    --success:   #4dff88;
+    --warn:      #ffb84d;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+  }
+
+  /* ── Layout ── */
+  .app {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+  }
+
+  .status-bar {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+
+  .status-dot.ok { background: var(--success); }
+  .status-dot.err { background: var(--danger); }
+  .status-dot.warn { background: var(--warn); }
+
+  /* ── Tabs ── */
+  .tabs {
+    display: flex;
+    gap: 0;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    padding: 10px 20px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text-mid);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+  }
+
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* ── Cards / Panels ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 16px;
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Models Grid ── */
+  .models-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 12px;
+  }
+
+  .model-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    transition: border-color 0.15s;
+  }
+
+  .model-card:hover { border-color: var(--accent); }
+
+  .model-name {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .model-display-name {
+    font-size: 12px;
+    color: var(--text-mid);
+    margin-bottom: 10px;
+  }
+
+  .model-meta {
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    font-family: var(--mono);
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .badge-cap {
+    background: var(--accent-dim);
+    color: var(--accent);
+    border: 1px solid #60b4ff33;
+  }
+
+  .badge-use {
+    background: #4dff8811;
+    color: #4dff88;
+    border: 1px solid #4dff8822;
+  }
+
+  .model-notes {
+    font-size: 12px;
+    color: var(--text-dim);
+    font-style: italic;
+    margin-bottom: 10px;
+  }
+
+  .model-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-accent {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 500;
+  }
+
+  .btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #000; }
+
+  .btn-danger { border-color: var(--danger); color: var(--danger); }
+  .btn-danger:hover { background: var(--danger); color: #000; }
+
+  .btn-sm { padding: 4px 10px; font-size: 11px; }
+
+  /* ── Forms ── */
+  input[type="text"], textarea, select {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 8px 12px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  input[type="text"]:focus, textarea:focus, select:focus {
+    border-color: var(--accent);
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 120px;
+    font-family: var(--mono);
+  }
+
+  label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-mid);
+    margin-bottom: 4px;
+    margin-top: 12px;
+  }
+
+  label:first-child { margin-top: 0; }
+
+  .form-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+  }
+
+  .form-row > * { flex: 1; }
+
+  /* ── Pull input ── */
+  .pull-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  .pull-row input { flex: 1; }
+
+  .pull-status {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-mid);
+    margin-top: 8px;
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  /* ── Routing table ── */
+  .routing-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+
+  .routing-table th {
+    text-align: left;
+    color: var(--text-mid);
+    font-weight: 500;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .routing-table td {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .routing-table select {
+    width: auto;
+    min-width: 200px;
+  }
+
+  /* ── Modal ── */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-overlay.active { display: flex; }
+
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 24px;
+    width: 500px;
+    max-width: 90vw;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .modal-title {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 16px;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 20px;
+  }
+
+  /* ── Running models ── */
+  .running-models {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .running-badge {
+    padding: 3px 10px;
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: #4dff8811;
+    color: var(--success);
+    border: 1px solid #4dff8822;
+  }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    padding: 10px 20px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    z-index: 200;
+    transition: opacity 0.3s;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .toast.show { opacity: 1; pointer-events: auto; }
+  .toast.ok { background: #1a2a1a; color: var(--success); border: 1px solid #2a3a2a; }
+  .toast.err { background: #2a1a1a; color: var(--danger); border: 1px solid #3a2a2a; }
+
+  /* ── Spinner ── */
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">hooty-ai</div>
+    <div class="status-bar">
+      <span id="ollama-status"><span class="status-dot"></span>checking...</span>
+      <span id="running-status"></span>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="models">Models</button>
+    <button class="tab" data-tab="rules">Rules</button>
+    <button class="tab" data-tab="routing">Routing</button>
+  </div>
+
+  <!-- Models Tab -->
+  <div class="tab-content active" id="tab-models">
+
+    <!-- Pull model -->
+    <div class="panel">
+      <div class="panel-title">Pull Model</div>
+      <div class="pull-row">
+        <input type="text" id="pull-name" placeholder="e.g. llama3:8b, qwen3:8b">
+        <button class="btn btn-accent" onclick="pullModel()">Pull</button>
+        <button class="btn btn-sm" onclick="syncModels()">Sync</button>
+      </div>
+      <div class="pull-status" id="pull-status"></div>
+    </div>
+
+    <!-- Running models -->
+    <div class="panel" id="running-panel" style="display:none">
+      <div class="panel-title">Loaded in Memory</div>
+      <div class="running-models" id="running-models"></div>
+    </div>
+
+    <!-- Models grid -->
+    <div class="models-grid" id="models-grid"></div>
+  </div>
+
+  <!-- Rules Tab -->
+  <div class="tab-content" id="tab-rules">
+    <div class="panel">
+      <div class="panel-title">System Instructions</div>
+      <label>Global system prompt (injected into all chats)</label>
+      <textarea id="rules-instructions" rows="6"></textarea>
+
+      <label>User Name</label>
+      <input type="text" id="rules-user-name" placeholder="Your name (optional)">
+
+      <label>Timezone</label>
+      <input type="text" id="rules-timezone" placeholder="e.g. America/Toronto">
+
+      <div style="margin-top:16px">
+        <button class="btn btn-accent" onclick="saveRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Routing Tab -->
+  <div class="tab-content" id="tab-routing">
+    <div class="panel">
+      <div class="panel-title">Task-to-Model Routing</div>
+      <p style="font-size:12px;color:var(--text-dim);margin-bottom:16px">
+        When projects request a model via <code>/api/route?task=coding</code>, hooty-ai returns the mapped model.
+      </p>
+      <table class="routing-table">
+        <thead>
+          <tr><th>Task Type</th><th>Model</th></tr>
+        </thead>
+        <tbody id="routing-body"></tbody>
+      </table>
+      <div style="margin-top:16px">
+        <button class="btn btn-accent" onclick="saveRouting()">Save Routing</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Edit Modal -->
+<div class="modal-overlay" id="edit-modal">
+  <div class="modal">
+    <div class="modal-title" id="edit-modal-title">Edit Model</div>
+
+    <label>Display Name</label>
+    <input type="text" id="edit-display-name">
+
+    <label>Capabilities (comma-separated: chat, code, vision, reasoning, tool_calling, thinking)</label>
+    <input type="text" id="edit-capabilities">
+
+    <label>Use Cases (comma-separated: general, coding, vision, reasoning, daily_driver, etc.)</label>
+    <input type="text" id="edit-use-cases">
+
+    <label>Context Length</label>
+    <input type="text" id="edit-context-length">
+
+    <label>Temperature</label>
+    <input type="text" id="edit-temperature">
+
+    <label>Notes</label>
+    <textarea id="edit-notes" rows="3"></textarea>
+
+    <input type="hidden" id="edit-model-name">
+
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-accent" onclick="saveModelEdit()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '';
+
+// ── State ──
+
+let allModels = {};
+let currentRules = {};
+let modelNames = [];
+
+// ── Init ──
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadHealth();
+  loadModels();
+  loadRules();
+  loadRunning();
+
+  // Refresh running models every 10s
+  setInterval(loadRunning, 10000);
+});
+
+// ── Tabs ──
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ── Health ──
+
+async function loadHealth() {
+  try {
+    const r = await fetch(API + '/api/health');
+    const d = await r.json();
+    const el = document.getElementById('ollama-status');
+    if (d.ollama === 'connected') {
+      el.innerHTML = '<span class="status-dot ok"></span>Ollama connected (' + d.models_count + ' models)';
+    } else {
+      el.innerHTML = '<span class="status-dot err"></span>Ollama unreachable';
+    }
+  } catch {
+    document.getElementById('ollama-status').innerHTML = '<span class="status-dot err"></span>hooty-ai error';
+  }
+}
+
+// ── Running Models ──
+
+async function loadRunning() {
+  try {
+    const r = await fetch(API + '/api/models/status');
+    const d = await r.json();
+    const panel = document.getElementById('running-panel');
+    const container = document.getElementById('running-models');
+    const models = d.models || [];
+    if (models.length === 0) {
+      panel.style.display = 'none';
+      return;
+    }
+    panel.style.display = 'block';
+    container.innerHTML = models.map(m => {
+      const sizeGB = m.size ? (m.size / 1024 / 1024 / 1024).toFixed(1) + ' GB' : '';
+      return `<span class="running-badge">${m.name} ${sizeGB ? '(' + sizeGB + ')' : ''}</span>`;
+    }).join('');
+  } catch {}
+}
+
+// ── Models ──
+
+async function loadModels() {
+  try {
+    const r = await fetch(API + '/api/models');
+    allModels = await r.json();
+    modelNames = Object.keys(allModels).sort();
+    renderModels();
+    renderRoutingTable();
+  } catch (e) {
+    document.getElementById('models-grid').innerHTML =
+      '<div class="panel" style="color:var(--danger)">Failed to load models</div>';
+  }
+}
+
+function renderModels() {
+  const grid = document.getElementById('models-grid');
+  if (modelNames.length === 0) {
+    grid.innerHTML = '<div class="panel" style="color:var(--text-dim)">No models found. Pull a model or start Ollama.</div>';
+    return;
+  }
+
+  grid.innerHTML = modelNames.map(name => {
+    const m = allModels[name];
+    const caps = (m.capabilities || []).map(c => `<span class="badge badge-cap">${c}</span>`).join('');
+    const uses = (m.use_cases || []).map(u => `<span class="badge badge-use">${u}</span>`).join('');
+    const meta = [];
+    if (m.context_length) meta.push(Math.round(m.context_length / 1024) + 'K ctx');
+    if (m.memory_gb) meta.push(m.memory_gb + ' GB');
+    return `
+      <div class="model-card">
+        <div class="model-name">${name}</div>
+        <div class="model-display-name">${m.display_name || ''}</div>
+        <div class="model-meta">${meta.join(' / ')}</div>
+        <div class="badges">${caps} ${uses}</div>
+        ${m.notes ? '<div class="model-notes">' + escHtml(m.notes) + '</div>' : ''}
+        <div class="model-actions">
+          <button class="btn btn-sm" onclick="editModel('${name}')">Edit</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteModel('${name}')">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function escHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ── Edit Model ──
+
+function editModel(name) {
+  const m = allModels[name];
+  if (!m) return;
+  document.getElementById('edit-modal-title').textContent = 'Edit: ' + name;
+  document.getElementById('edit-model-name').value = name;
+  document.getElementById('edit-display-name').value = m.display_name || '';
+  document.getElementById('edit-capabilities').value = (m.capabilities || []).join(', ');
+  document.getElementById('edit-use-cases').value = (m.use_cases || []).join(', ');
+  document.getElementById('edit-context-length').value = m.context_length || '';
+  document.getElementById('edit-temperature').value = (m.parameters || {}).temperature || '';
+  document.getElementById('edit-notes').value = m.notes || '';
+  document.getElementById('edit-modal').classList.add('active');
+}
+
+function closeModal() {
+  document.getElementById('edit-modal').classList.remove('active');
+}
+
+async function saveModelEdit() {
+  const name = document.getElementById('edit-model-name').value;
+  const caps = document.getElementById('edit-capabilities').value
+    .split(',').map(s => s.trim()).filter(Boolean);
+  const uses = document.getElementById('edit-use-cases').value
+    .split(',').map(s => s.trim()).filter(Boolean);
+  const temp = document.getElementById('edit-temperature').value.trim();
+  const params = {};
+  if (temp) params.temperature = parseFloat(temp);
+
+  const body = {
+    display_name: document.getElementById('edit-display-name').value,
+    capabilities: caps,
+    use_cases: uses,
+    context_length: parseInt(document.getElementById('edit-context-length').value) || 8192,
+    parameters: params,
+    notes: document.getElementById('edit-notes').value,
+  };
+
+  try {
+    const r = await fetch(API + '/api/models/' + encodeURIComponent(name), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (r.ok) {
+      toast('Model updated', 'ok');
+      closeModal();
+      loadModels();
+    } else {
+      const d = await r.json();
+      toast(d.error || 'Update failed', 'err');
+    }
+  } catch {
+    toast('Network error', 'err');
+  }
+}
+
+// ── Delete Model ──
+
+async function deleteModel(name) {
+  if (!confirm('Delete model "' + name + '" from Ollama? This cannot be undone.')) return;
+  try {
+    const r = await fetch(API + '/api/models/' + encodeURIComponent(name), { method: 'DELETE' });
+    if (r.ok) {
+      toast('Model deleted', 'ok');
+      loadModels();
+      loadHealth();
+    } else {
+      const d = await r.json();
+      toast(d.error || 'Delete failed', 'err');
+    }
+  } catch {
+    toast('Network error', 'err');
+  }
+}
+
+// ── Pull Model ──
+
+async function pullModel() {
+  const name = document.getElementById('pull-name').value.trim();
+  if (!name) return;
+
+  const status = document.getElementById('pull-status');
+  status.textContent = 'Pulling ' + name + '...\n';
+
+  try {
+    const r = await fetch(API + '/api/models/pull', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name}),
+    });
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const d = JSON.parse(line);
+          if (d.status) {
+            let msg = d.status;
+            if (d.completed && d.total) {
+              const pct = Math.round(d.completed / d.total * 100);
+              msg += ' ' + pct + '%';
+            }
+            status.textContent = msg + '\n';
+            status.scrollTop = status.scrollHeight;
+          }
+          if (d.error) {
+            status.textContent += 'ERROR: ' + d.error + '\n';
+          }
+        } catch {}
+      }
+    }
+
+    status.textContent += 'Done. Syncing...\n';
+    await syncModels();
+    toast('Model pulled', 'ok');
+    document.getElementById('pull-name').value = '';
+  } catch (e) {
+    status.textContent += 'Error: ' + e.message + '\n';
+    toast('Pull failed', 'err');
+  }
+}
+
+async function syncModels() {
+  try {
+    await fetch(API + '/api/models/sync', { method: 'POST' });
+    await loadModels();
+    await loadHealth();
+    toast('Models synced', 'ok');
+  } catch {
+    toast('Sync failed', 'err');
+  }
+}
+
+// ── Rules ──
+
+async function loadRules() {
+  try {
+    const r = await fetch(API + '/api/rules');
+    currentRules = await r.json();
+    document.getElementById('rules-instructions').value = currentRules.system_instructions || '';
+    document.getElementById('rules-user-name').value = (currentRules.user || {}).name || '';
+    document.getElementById('rules-timezone').value = (currentRules.user || {}).timezone || '';
+  } catch {}
+}
+
+async function saveRules() {
+  currentRules.system_instructions = document.getElementById('rules-instructions').value;
+  if (!currentRules.user) currentRules.user = {};
+  currentRules.user.name = document.getElementById('rules-user-name').value;
+  currentRules.user.timezone = document.getElementById('rules-timezone').value;
+
+  try {
+    const r = await fetch(API + '/api/rules', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(currentRules),
+    });
+    if (r.ok) toast('Rules saved', 'ok');
+    else toast('Save failed', 'err');
+  } catch {
+    toast('Network error', 'err');
+  }
+}
+
+// ── Routing Table ──
+
+function renderRoutingTable() {
+  const body = document.getElementById('routing-body');
+  const routing = (currentRules || {}).routing || {};
+  const taskTypes = ['default', 'coding', 'vision', 'reasoning'];
+  const options = modelNames.map(n => `<option value="${n}">${n}</option>`).join('');
+
+  body.innerHTML = taskTypes.map(t => {
+    const current = routing[t] || '';
+    return `
+      <tr>
+        <td>${t}</td>
+        <td>
+          <select id="route-${t}">
+            <option value="">-- none --</option>
+            ${options}
+          </select>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  // Set current values
+  taskTypes.forEach(t => {
+    const sel = document.getElementById('route-' + t);
+    if (sel && routing[t]) sel.value = routing[t];
+  });
+}
+
+async function saveRouting() {
+  if (!currentRules.routing) currentRules.routing = {};
+  ['default', 'coding', 'vision', 'reasoning'].forEach(t => {
+    const sel = document.getElementById('route-' + t);
+    if (sel) currentRules.routing[t] = sel.value;
+  });
+
+  try {
+    const r = await fetch(API + '/api/rules', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(currentRules),
+    });
+    if (r.ok) toast('Routing saved', 'ok');
+    else toast('Save failed', 'err');
+  } catch {
+    toast('Network error', 'err');
+  }
+}
+
+// ── Toast ──
+
+function toast(msg, type) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast ' + type + ' show';
+  setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// Close modal on backdrop click
+document.getElementById('edit-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+// Close modal on Escape
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+</script>
+</body>
+</html>
