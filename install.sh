@@ -40,10 +40,10 @@ step "Creating virtual environment…"
 python3 -m venv "$VENV"
 ok "venv at $VENV"
 
-step "Installing dependencies (flask, gunicorn)…"
+step "Installing dependencies (flask, gunicorn, trafilatura, httpx)…"
 "$VENV/bin/pip" install --quiet --upgrade pip
-"$VENV/bin/pip" install --quiet flask gunicorn ddgs
-ok "flask + gunicorn installed"
+"$VENV/bin/pip" install --quiet flask gunicorn ddgs trafilatura httpx
+ok "flask + gunicorn + trafilatura + httpx installed"
 
 # ── 2. Ollama check ───────────────────────────────────────────────────────────
 header "2 / 3  Ollama check"
@@ -89,6 +89,11 @@ cat > "$PLIST" <<PLIST
         <string>${INSTALL_DIR}/ui</string>
         <string>app:app</string>
     </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>OLLAMA_BASE</key>
+        <string>${OLLAMA_BASE:-http://localhost:11434}</string>
+    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
