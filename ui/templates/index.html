@@ -20,6 +20,10 @@
     --danger:    #ff4d4d;
     --user-bg:   #111d2a;
     --user-border:#1e3048;
+    --tool-bg:   #1a1a0d;
+    --tool-border:#2a2a1a;
+    --think-bg:  #0d1a1a;
+    --think-border:#1a2a2a;
     --mono: 'IBM Plex Mono', monospace;
     --sans: 'IBM Plex Sans', sans-serif;
     --sidebar-w: 280px;
@@ -34,15 +38,14 @@
     font-family: var(--sans);
     font-size: 14px;
     overflow: hidden;
-    /* Prevent iOS rubber-band scroll on the root */
     overscroll-behavior: none;
   }
 
   /* ── Layout ── */
   .app {
     display: flex;
-    height: 100vh;        /* fallback */
-    height: 100dvh;       /* shrinks when virtual keyboard opens (modern browsers) */
+    height: 100vh;
+    height: 100dvh;
   }
 
   /* ── Sidebar ── */
@@ -135,6 +138,28 @@
     transition: border-color 0.15s;
   }
   select:focus { border-color: var(--accent); }
+
+  /* Search bar */
+  .search-wrap {
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .search-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-input::placeholder { color: var(--text-dim); }
 
   /* Chat list */
   .chat-list {
@@ -394,6 +419,124 @@
   .code-wrap:hover .copy-code-btn { opacity: 1; }
   .copy-code-btn:hover { color: var(--accent); }
 
+  /* Tool status indicators */
+  .tool-status {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .tool-status-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    padding: 6px 10px;
+    background: var(--tool-bg);
+    border: 1px solid var(--tool-border);
+    border-radius: 4px;
+  }
+
+  .tool-status-item .tool-spinner {
+    width: 12px; height: 12px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .tool-status-item.done .tool-spinner {
+    display: none;
+  }
+
+  .tool-status-item.done::before {
+    content: "✓";
+    color: #4caf50;
+    font-size: 12px;
+    font-weight: bold;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Tool result collapsible */
+  .tool-result-wrap {
+    margin: 4px 0;
+  }
+
+  .tool-result-toggle {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-mid);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .tool-result-toggle:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .tool-result-content {
+    display: none;
+    margin-top: 6px;
+    padding: 10px 12px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    white-space: pre-wrap;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+
+  .tool-result-content.open { display: block; }
+
+  /* Thinking blocks (Qwen3) */
+  .think-block {
+    margin: 8px 0;
+  }
+
+  .think-toggle {
+    background: none;
+    border: 1px solid var(--think-border);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .think-toggle:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .think-content {
+    display: none;
+    margin-top: 6px;
+    padding: 10px 12px;
+    background: var(--think-bg);
+    border: 1px solid var(--think-border);
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--text-dim);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    max-height: 400px;
+    overflow-y: auto;
+  }
+
+  .think-content.open { display: block; }
+
   /* Thinking / streaming cursor */
   .cursor {
     display: inline-block;
@@ -404,6 +547,21 @@
     margin-left: 1px;
   }
   @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  .retry-btn {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 4px 10px;
+    background: none;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8em;
+    font-family: var(--sans);
+    opacity: 0.7;
+  }
+  .retry-btn:hover { opacity: 1; background: var(--accent-dim); }
 
   /* Empty state */
   .empty-state {
@@ -534,6 +692,29 @@
   }
   .attach-btn:hover { border-color: var(--accent); color: var(--accent); }
 
+  .tools-toggle-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 15px;
+    padding: 0 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    height: 44px;
+    flex-shrink: 0;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+    line-height: 1;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .tools-toggle-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .tools-toggle-btn:hover { border-color: var(--accent); color: var(--accent); }
+
   /* Message image / file display */
   .msg-images {
     display: flex;
@@ -610,7 +791,7 @@
     border: 1px solid var(--border);
     color: var(--text);
     font-family: var(--sans);
-    font-size: 16px; /* 16px prevents iOS auto-zoom on focus */
+    font-size: 16px;
     line-height: 1.5;
     padding: 10px 14px;
     border-radius: 6px;
@@ -779,6 +960,10 @@
       </select>
     </div>
 
+    <div class="search-wrap">
+      <input type="text" class="search-input" id="chat-search" placeholder="Search chats...">
+    </div>
+
     <div class="chat-list" id="chat-list">
       <div class="chat-list-empty">No chats yet</div>
     </div>
@@ -811,6 +996,7 @@
         <input type="file" id="attach-input" multiple
                accept="image/*,text/*,.pdf,.py,.js,.ts,.jsx,.tsx,.json,.yaml,.yml,.md,.sh,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.sql,.csv,.env,.toml,.ini,.xml"
                style="display:none">
+        <button class="tools-toggle-btn active" id="tools-toggle-btn" title="Toggle tools (search, code, calculator)">Tools</button>
         <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
         <button class="stop-btn" id="stop-btn">■ Stop</button>
         <button class="send-btn" id="send-btn">Send</button>
@@ -841,34 +1027,53 @@
 let currentChatId = null;
 let currentModel  = '';
 let abortController = null;
-let chats = [];        // summary list (no messages)
-let attachments = [];  // [{type:'image'|'file', file:File, dataUrl:string|null}]
+let toolsEnabled = true;
+let chats = [];
+let attachments = [];
+let searchDebounce = null;
+
+// Tool name -> display label
+const TOOL_LABELS = {
+  web_search: 'Searching the web',
+  calculate: 'Calculating',
+  get_current_datetime: 'Checking date/time',
+  python_execute: 'Running Python code',
+  search_knowledge: 'Searching knowledge base',
+};
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
-const modelSelect    = document.getElementById('model-select');
-const chatListEl     = document.getElementById('chat-list');
-const messagesEl     = document.getElementById('messages');
-const emptyState     = document.getElementById('empty-state');
-const inputArea      = document.getElementById('input-area');
-const msgInput       = document.getElementById('msg-input');
-const sendBtn        = document.getElementById('send-btn');
-const stopBtn        = document.getElementById('stop-btn');
-const topbarTitle    = document.getElementById('topbar-title');
-const sidebar        = document.getElementById('sidebar');
-const overlay        = document.getElementById('sidebar-overlay');
-const attachBtn      = document.getElementById('attach-btn');
-const attachInput    = document.getElementById('attach-input');
-const attachPreviews = document.getElementById('attach-previews');
-const lightbox       = document.getElementById('lightbox');
-const lightboxImg    = document.getElementById('lightbox-img');
+const modelSelect      = document.getElementById('model-select');
+const chatListEl       = document.getElementById('chat-list');
+const messagesEl       = document.getElementById('messages');
+const emptyState       = document.getElementById('empty-state');
+const inputArea        = document.getElementById('input-area');
+const msgInput         = document.getElementById('msg-input');
+const sendBtn          = document.getElementById('send-btn');
+const stopBtn          = document.getElementById('stop-btn');
+const topbarTitle      = document.getElementById('topbar-title');
+const sidebar          = document.getElementById('sidebar');
+const overlay          = document.getElementById('sidebar-overlay');
+const attachBtn        = document.getElementById('attach-btn');
+const attachInput      = document.getElementById('attach-input');
+const attachPreviews   = document.getElementById('attach-previews');
+const toolsToggleBtn   = document.getElementById('tools-toggle-btn');
+const chatSearchInput  = document.getElementById('chat-search');
+const lightbox         = document.getElementById('lightbox');
+const lightboxImg      = document.getElementById('lightbox-img');
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
-// Minimal streaming-safe markdown → HTML (no external deps)
 function renderMarkdown(text) {
-  // Escape HTML first
   function escHtml(s) {
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
+
+  // Handle <think> blocks — extract and render separately
+  let thinkBlocks = [];
+  text = text.replace(/<think>([\s\S]*?)<\/think>/g, (match, content) => {
+    const idx = thinkBlocks.length;
+    thinkBlocks.push(content.trim());
+    return `%%THINK_BLOCK_${idx}%%`;
+  });
 
   let html = '';
   const lines = text.split('\n');
@@ -884,7 +1089,7 @@ function renderMarkdown(text) {
       if (ri === 0) {
         t += '<tr>' + cells.map(c => `<th>${inlineRender(c)}</th>`).join('') + '</tr>';
       } else if (ri === 1 && /^[\s|:-]+$/.test(row)) {
-        // separator row — skip
+        // separator row
       } else {
         t += '<tr>' + cells.map(c => `<td>${inlineRender(c)}</td>`).join('') + '</tr>';
       }
@@ -933,6 +1138,19 @@ function renderMarkdown(text) {
       i++; continue;
     } else if (inTable) {
       flushTable();
+    }
+
+    // Think block placeholder
+    const thinkMatch = line.match(/^%%THINK_BLOCK_(\d+)%%$/);
+    if (thinkMatch) {
+      const idx = parseInt(thinkMatch[1]);
+      const thinkText = thinkBlocks[idx] || '';
+      const thinkId = 'think-' + Date.now() + '-' + idx;
+      html += `<div class="think-block">
+        <button class="think-toggle" onclick="toggleThink('${thinkId}')">Thinking...</button>
+        <div class="think-content" id="${thinkId}">${escHtml(thinkText)}</div>
+      </div>`;
+      i++; continue;
     }
 
     // Headings
@@ -994,6 +1212,16 @@ function copyCode(btn) {
   });
 }
 
+function toggleThink(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+}
+
+function toggleToolResult(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+}
+
 // ── Relative date ─────────────────────────────────────────────────────────────
 function relDate(iso) {
   if (!iso) return '';
@@ -1038,12 +1266,13 @@ async function loadChatList() {
   renderChatList();
 }
 
-function renderChatList() {
-  if (!chats.length) {
+function renderChatList(filteredChats) {
+  const list = filteredChats || chats;
+  if (!list.length) {
     chatListEl.innerHTML = '<div class="chat-list-empty">No chats yet</div>';
     return;
   }
-  chatListEl.innerHTML = chats.map(c => `
+  chatListEl.innerHTML = list.map(c => `
     <div class="chat-item${c.id === currentChatId ? ' active' : ''}"
          data-id="${c.id}"
          title="${escAttr(c.title)}">
@@ -1076,6 +1305,41 @@ function renderChatList() {
 function escText(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function escAttr(s) { return s.replace(/"/g,'&quot;'); }
 
+// ── Chat search ───────────────────────────────────────────────────────────────
+chatSearchInput.addEventListener('input', () => {
+  clearTimeout(searchDebounce);
+  const q = chatSearchInput.value.trim();
+  if (!q) {
+    renderChatList();
+    return;
+  }
+  searchDebounce = setTimeout(async () => {
+    // Local filter first
+    const local = chats.filter(c =>
+      c.title.toLowerCase().includes(q.toLowerCase())
+    );
+    if (local.length) {
+      renderChatList(local);
+    } else {
+      // Server-side search
+      try {
+        const results = await fetch(`/api/chats/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+        if (results.length) {
+          renderChatList(results.map(r => ({
+            id: r.chat_id,
+            title: r.title,
+            updated_at: r.updated_at,
+          })));
+        } else {
+          chatListEl.innerHTML = '<div class="chat-list-empty">No matches</div>';
+        }
+      } catch {
+        renderChatList(local);
+      }
+    }
+  }, 300);
+});
+
 // ── Open / load chat ──────────────────────────────────────────────────────────
 async function openChat(id) {
   currentChatId = id;
@@ -1094,6 +1358,9 @@ async function openChat(id) {
     currentModel = chat.model;
   }
 
+  toolsEnabled = chat.tools_enabled ?? chat.web_search ?? true;
+  toolsToggleBtn.classList.toggle('active', toolsEnabled);
+
   renderMessages(chat.messages);
   inputArea.classList.remove('hidden');
   emptyState.style.display = 'none';
@@ -1104,32 +1371,22 @@ async function openChat(id) {
 function renderMessages(messages) {
   messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
   messages.forEach(m => {
-    // Convert stored {b64,mime} images to data URLs for display
     const displayImages = (m.images || []).map(img =>
       img.dataUrl || `data:${img.mime};base64,${img.b64}`
     );
     appendMessageRow(m.role, m.display_content ?? m.content, {
-      images:    displayImages,
-      fileNames: m.file_names || [],
+      images:      displayImages,
+      fileNames:   m.file_names || [],
     });
   });
   scrollToBottom();
 }
 
-// opts: { images: string[] (data URLs), fileNames: string[], streaming: bool }
 function appendMessageRow(role, content, opts = {}) {
   const { images = [], fileNames = [], streaming = false } = opts;
 
   const div = document.createElement('div');
   div.className = `msg-row ${role}`;
-
-  // Detect /search prefix on user messages
-  let displayContent = content;
-  let searchHtml = '';
-  if (role === 'user' && content && content.toLowerCase().startsWith('/search ')) {
-    displayContent = content.slice(8).trim();
-    searchHtml = '<div class="msg-files"><span class="msg-search-badge">🔍 Web search</span></div>';
-  }
 
   let imagesHtml = '';
   if (images.length) {
@@ -1151,14 +1408,19 @@ function appendMessageRow(role, content, opts = {}) {
 
   div.innerHTML = `
     <div class="msg-role">${role === 'user' ? 'You' : 'Assistant'}</div>
-    ${searchHtml}${imagesHtml}${filesHtml}
+    ${imagesHtml}${filesHtml}
+    <div class="tool-status" style="display:none"></div>
     <div class="msg-content">${role === 'assistant' && !streaming
-      ? renderMarkdown(displayContent)
-      : escText(displayContent)
+      ? renderMarkdown(content)
+      : escText(content)
     }${streaming ? '<span class="cursor"></span>' : ''}</div>
   `;
   messagesEl.appendChild(div);
-  return div.querySelector('.msg-content');
+  return {
+    contentEl: div.querySelector('.msg-content'),
+    toolStatusEl: div.querySelector('.tool-status'),
+    rowEl: div,
+  };
 }
 
 function scrollToBottom() {
@@ -1207,7 +1469,6 @@ async function sendMessage() {
   if (!currentChatId) return;
   if (!currentModel) { alert('Please select a model.'); return; }
 
-  // Snapshot and clear attachments
   const snap = [...attachments];
   attachments = [];
   renderPreviews();
@@ -1217,29 +1478,143 @@ async function sendMessage() {
   sendBtn.disabled = true;
   emptyState.style.display = 'none';
 
-  // Show user message immediately with any attachments
-  const userImages   = snap.filter(a => a.type === 'image').map(a => a.dataUrl);
+  const userImages    = snap.filter(a => a.type === 'image').map(a => a.dataUrl);
   const userFileNames = snap.filter(a => a.type === 'file').map(a => a.file.name);
   appendMessageRow('user', text, { images: userImages, fileNames: userFileNames });
 
-  // Placeholder for assistant
-  const assistantContent = appendMessageRow('assistant', '', { streaming: true });
+  const { contentEl: assistantContent, toolStatusEl } = appendMessageRow('assistant', '', { streaming: true });
   scrollToBottom();
 
   stopBtn.classList.add('visible');
   abortController = new AbortController();
   let rawTokens = '';
 
-  // Build FormData so files travel alongside text
   const fd = new FormData();
   fd.append('content', text);
   fd.append('model', currentModel);
+  fd.append('tools_enabled', toolsEnabled ? 'true' : 'false');
   for (const att of snap) fd.append('files', att.file, att.file.name);
 
   try {
     const resp = await fetch(`/api/chats/${currentChatId}/message`, {
       method: 'POST',
       body: fd,
+      signal: abortController.signal,
+    });
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let titleUpdated = false;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop();
+
+      for (const part of parts) {
+        if (!part.startsWith('data: ')) continue;
+        const payload = part.slice(6);
+        let data;
+        try { data = JSON.parse(payload); } catch { continue; }
+
+        // Tool call notification
+        if (data.tool_call) {
+          toolStatusEl.style.display = '';
+          const label = TOOL_LABELS[data.tool_call.name] || data.tool_call.name;
+          const itemId = 'tool-' + Date.now();
+          toolStatusEl.insertAdjacentHTML('beforeend',
+            `<div class="tool-status-item" id="${itemId}">
+              <div class="tool-spinner"></div>
+              <span>${escText(label)}...</span>
+            </div>`
+          );
+          scrollToBottom();
+        }
+
+        // Tool result notification
+        if (data.tool_result) {
+          // Mark the last tool status as done
+          const items = toolStatusEl.querySelectorAll('.tool-status-item:not(.done)');
+          if (items.length) {
+            const last = items[items.length - 1];
+            last.classList.add('done');
+            // Add collapsible result
+            const resultId = 'result-' + Date.now();
+            last.insertAdjacentHTML('afterend',
+              `<div class="tool-result-wrap">
+                <button class="tool-result-toggle" onclick="toggleToolResult('${resultId}')">Show result</button>
+                <div class="tool-result-content" id="${resultId}">${escText(data.tool_result.result)}</div>
+              </div>`
+            );
+          }
+          scrollToBottom();
+        }
+
+        if (data.token) {
+          rawTokens += data.token;
+          assistantContent.innerHTML = escText(rawTokens) + '<span class="cursor"></span>';
+          scrollToBottom();
+        }
+
+        if (data.done) {
+          if (!titleUpdated) {
+            // Re-render with full markdown
+            assistantContent.innerHTML = renderMarkdown(rawTokens);
+            titleUpdated = true;
+          }
+          if (data.title) {
+            const chat = chats.find(c => c.id === currentChatId);
+            if (chat) { chat.title = data.title; chat.updated_at = new Date().toISOString(); }
+            topbarTitle.textContent = data.title;
+            renderChatList();
+          }
+        }
+      }
+    }
+
+    // Ensure final render
+    if (rawTokens && assistantContent.querySelector('.cursor')) {
+      assistantContent.innerHTML = renderMarkdown(rawTokens);
+    }
+
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      assistantContent.innerHTML = renderMarkdown(rawTokens || '[Connection error]') +
+        '<button class="retry-btn" onclick="retryMessage(this)">↺ Retry</button>';
+    } else {
+      assistantContent.innerHTML = renderMarkdown(rawTokens + '\n\n*(stopped)*');
+    }
+  }
+
+  stopBtn.classList.remove('visible');
+  abortController = null;
+  sendBtn.disabled = false;
+  scrollToBottom();
+  msgInput.focus();
+
+  // Reload chat list to get updated title after auto-title completes
+  setTimeout(loadChatList, 3000);
+}
+
+async function retryMessage(btn) {
+  if (!currentChatId) return;
+  const msgRow = btn.closest('.msg-row');
+  const contentDiv = msgRow.querySelector('.msg-content');
+  const toolStatusEl = msgRow.querySelector('.tool-status');
+  contentDiv.innerHTML = '<span class="cursor"></span>';
+  if (toolStatusEl) { toolStatusEl.innerHTML = ''; toolStatusEl.style.display = 'none'; }
+
+  sendBtn.disabled = true;
+  stopBtn.classList.add('visible');
+  abortController = new AbortController();
+  let rawTokens = '';
+
+  try {
+    const resp = await fetch(`/api/chats/${currentChatId}/retry`, {
+      method: 'POST',
       signal: abortController.signal,
     });
 
@@ -1260,16 +1635,42 @@ async function sendMessage() {
         let data;
         try { data = JSON.parse(payload); } catch { continue; }
 
+        // Tool call notification
+        if (data.tool_call && toolStatusEl) {
+          toolStatusEl.style.display = '';
+          const label = TOOL_LABELS[data.tool_call.name] || data.tool_call.name;
+          toolStatusEl.insertAdjacentHTML('beforeend',
+            `<div class="tool-status-item">
+              <div class="tool-spinner"></div>
+              <span>${escText(label)}...</span>
+            </div>`
+          );
+          scrollToBottom();
+        }
+
+        if (data.tool_result && toolStatusEl) {
+          const items = toolStatusEl.querySelectorAll('.tool-status-item:not(.done)');
+          if (items.length) {
+            const last = items[items.length - 1];
+            last.classList.add('done');
+            const resultId = 'result-' + Date.now();
+            last.insertAdjacentHTML('afterend',
+              `<div class="tool-result-wrap">
+                <button class="tool-result-toggle" onclick="toggleToolResult('${resultId}')">Show result</button>
+                <div class="tool-result-content" id="${resultId}">${escText(data.tool_result.result)}</div>
+              </div>`
+            );
+          }
+          scrollToBottom();
+        }
+
         if (data.token) {
           rawTokens += data.token;
-          // Update streaming content (plain text with cursor)
-          assistantContent.innerHTML = escText(rawTokens) + '<span class="cursor"></span>';
+          contentDiv.innerHTML = escText(rawTokens) + '<span class="cursor"></span>';
           scrollToBottom();
         }
         if (data.done) {
-          // Re-render with full markdown
-          assistantContent.innerHTML = renderMarkdown(rawTokens);
-          // Update sidebar title
+          contentDiv.innerHTML = renderMarkdown(rawTokens);
           if (data.title) {
             const chat = chats.find(c => c.id === currentChatId);
             if (chat) { chat.title = data.title; chat.updated_at = new Date().toISOString(); }
@@ -1279,11 +1680,16 @@ async function sendMessage() {
         }
       }
     }
+
+    if (rawTokens && contentDiv.querySelector('.cursor')) {
+      contentDiv.innerHTML = renderMarkdown(rawTokens);
+    }
   } catch (err) {
     if (err.name !== 'AbortError') {
-      assistantContent.innerHTML = renderMarkdown(rawTokens || '[Connection error]');
+      contentDiv.innerHTML = renderMarkdown(rawTokens || '[Connection error]') +
+        '<button class="retry-btn" onclick="retryMessage(this)">↺ Retry</button>';
     } else {
-      assistantContent.innerHTML = renderMarkdown(rawTokens + '\n\n*(stopped)*');
+      contentDiv.innerHTML = renderMarkdown(rawTokens + '\n\n*(stopped)*');
     }
   }
 
@@ -1345,6 +1751,19 @@ document.getElementById('rename-input').addEventListener('keydown', e => {
   if (e.key === 'Escape') document.getElementById('rename-cancel').click();
 });
 
+// ── Tools toggle ──────────────────────────────────────────────────────────────
+toolsToggleBtn.addEventListener('click', () => {
+  toolsEnabled = !toolsEnabled;
+  toolsToggleBtn.classList.toggle('active', toolsEnabled);
+  if (currentChatId) {
+    fetch(`/api/chats/${currentChatId}/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tools_enabled: toolsEnabled }),
+    });
+  }
+});
+
 // ── Attachments ───────────────────────────────────────────────────────────────
 attachBtn.addEventListener('click', () => attachInput.click());
 
@@ -1362,7 +1781,7 @@ attachInput.addEventListener('change', () => {
       renderPreviews();
     }
   }
-  attachInput.value = ''; // reset so same file can be picked again
+  attachInput.value = '';
 });
 
 function renderPreviews() {
@@ -1418,8 +1837,7 @@ function closeSidebar() {
   overlay.classList.remove('open');
 }
 
-// ── Viewport height fix (virtual keyboard on iOS Safari < 15.4) ───────────────
-// dvh handles this natively on modern browsers; this is the fallback.
+// ── Viewport height fix ──────────────────────────────────────────────────────
 if (window.visualViewport) {
   const appEl = document.querySelector('.app');
   const update = () => { appEl.style.height = window.visualViewport.height + 'px'; };

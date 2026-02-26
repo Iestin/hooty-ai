@@ -6,40 +6,19 @@ import glob
 import json
 import os
 import secrets
+import threading
 import urllib.request
 from datetime import datetime
 
-try:
-    from ddgs import DDGS as _DDGS
-    _DDG_AVAILABLE = True
-except ImportError:
-    _DDG_AVAILABLE = False
 from flask import Flask, render_template, request, Response, stream_with_context, jsonify
+
+from config import OLLAMA_BASE, CHATS_DIR
+from ollama_client import chat_with_tools, generate_title
 
 app = Flask(__name__)
 
-CHATS_DIR = os.path.expanduser("~/cove-chat/chats")
-OLLAMA_BASE = "http://localhost:11434"
-
 
 # ── helpers ───────────────────────────────────────────────────────────────────
-
-def web_search(query: str, max_results: int = 5) -> str:
-    """Return DuckDuckGo search results as a formatted context block."""
-    if not _DDG_AVAILABLE:
-        return "[Web search unavailable: install duckduckgo-search]"
-    try:
-        results = list(_DDGS().text(query, max_results=max_results))
-    except Exception as e:
-        return f"[Search failed: {e}]"
-    if not results:
-        return f'[No results found for: "{query}"]'
-    lines = [f'Web search results for "{query}":\n']
-    for i, r in enumerate(results, 1):
-        lines.append(f"{i}. {r.get('title', '')}")
-        lines.append(f"   {r.get('body', '')}")
-        lines.append(f"   {r.get('href', '')}\n")
-    return "\n".join(lines)
 
 def _chat_path(chat_id: str) -> str:
     return os.path.join(CHATS_DIR, f"{chat_id}.json")
@@ -73,12 +52,43 @@ def _all_chats() -> list[dict]:
         try:
             with open(path) as f:
                 data = json.load(f)
-            # Strip messages for list view
             chats.append({k: v for k, v in data.items() if k != "messages"})
         except (json.JSONDecodeError, IOError):
             continue
     chats.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
     return chats
+
+
+def _build_ollama_messages(messages: list[dict]) -> list[dict]:
+    """Build Ollama-compatible message list from chat history."""
+    ollama_msgs = []
+    for m in messages:
+        om = {"role": m["role"], "content": m["content"]}
+        if m.get("images"):
+            om["images"] = [img["b64"] for img in m["images"]]
+        ollama_msgs.append(om)
+    return ollama_msgs
+
+
+def _get_memory_context() -> str:
+    """Retrieve relevant memories for the system prompt."""
+    try:
+        from memory import get_recent_memories
+        return get_recent_memories()
+    except Exception:
+        return ""
+
+
+def _auto_title_async(chat_id: str, model: str, user_msg: str, assistant_msg: str):
+    """Generate a smart title in a background thread."""
+    def _do():
+        title = generate_title(model, user_msg, assistant_msg)
+        if title:
+            chat = _load_chat(chat_id)
+            if chat and chat.get("title") in ("New Chat", user_msg[:72], user_msg[:72] + "…"):
+                chat["title"] = title
+                _save_chat(chat)
+    threading.Thread(target=_do, daemon=True).start()
 
 
 # ── routes ────────────────────────────────────────────────────────────────────
@@ -114,12 +124,13 @@ def api_chat_create():
     body = request.get_json(force=True)
     now = datetime.now().isoformat()
     chat = {
-        "id":         _new_id(),
-        "title":      body.get("title", "New Chat"),
-        "model":      body.get("model", ""),
-        "messages":   [],
-        "created_at": now,
-        "updated_at": now,
+        "id":           _new_id(),
+        "title":        body.get("title", "New Chat"),
+        "model":        body.get("model", ""),
+        "tools_enabled": True,
+        "messages":     [],
+        "created_at":   now,
+        "updated_at":   now,
     }
     _save_chat(chat)
     return jsonify(chat)
@@ -153,6 +164,21 @@ def api_chat_rename(chat_id):
     return jsonify({"ok": True})
 
 
+@app.route("/api/chats/<chat_id>/settings", methods=["PATCH"])
+def api_chat_settings(chat_id):
+    chat = _load_chat(chat_id)
+    if not chat:
+        return jsonify({"error": "Not found"}), 404
+    body = request.get_json(force=True)
+    if "tools_enabled" in body:
+        chat["tools_enabled"] = bool(body["tools_enabled"])
+    # Backward compat: web_search maps to tools_enabled
+    if "web_search" in body:
+        chat["tools_enabled"] = bool(body["web_search"])
+    _save_chat(chat)
+    return jsonify({"ok": True})
+
+
 @app.route("/api/chats/<chat_id>/message", methods=["POST"])
 def api_chat_message(chat_id):
     chat = _load_chat(chat_id)
@@ -164,28 +190,30 @@ def api_chat_message(chat_id):
     if "multipart" in ct:
         content        = (request.form.get("content") or "").strip()
         model          = (request.form.get("model") or "").strip()
+        tools_on       = request.form.get("tools_enabled", request.form.get("web_search")) == "true"
         uploaded_files = request.files.getlist("files")
     else:
         body           = request.get_json(force=True)
         content        = (body.get("content") or "").strip()
         model          = (body.get("model") or "").strip()
+        tools_on       = bool(body.get("tools_enabled", body.get("web_search", True)))
         uploaded_files = []
 
     # Process attachments
-    images     = []   # [{b64, mime}] — stored + sent to Ollama vision
-    file_names = []   # display only
-    extra_text = ""   # file contents folded into effective message
+    images     = []
+    file_names = []
+    extra_text = ""
 
     for f in uploaded_files:
         mime = f.content_type or "application/octet-stream"
         if mime.startswith("image/"):
             data = f.read()
-            if len(data) > 20 * 1024 * 1024:   # 20 MB cap
+            if len(data) > 20 * 1024 * 1024:
                 continue
             images.append({"b64": __import__("base64").b64encode(data).decode(), "mime": mime})
         else:
             try:
-                text = f.read(512 * 1024).decode("utf-8", errors="replace")  # 512 KB cap
+                text = f.read(512 * 1024).decode("utf-8", errors="replace")
                 file_names.append(f.filename)
                 extra_text += f"\n\n--- {f.filename} ---\n{text}"
             except Exception:
@@ -198,21 +226,9 @@ def api_chat_message(chat_id):
     if model:
         chat["model"] = model
 
-    # Handle /search command — inject DuckDuckGo results into context
-    search_query = None
-    if content.lower().startswith("/search "):
-        search_query = content[8:].strip()
+    chat["tools_enabled"] = tools_on
 
-    # effective_content goes to the model; display_content is shown in the UI
-    if search_query:
-        search_context = web_search(search_query)
-        effective_content = (
-            f"{search_context}\n"
-            f"Using the search results above, answer this question: {search_query}"
-            + extra_text
-        )
-    else:
-        effective_content = content + extra_text
+    effective_content = content + extra_text
 
     now = datetime.now().isoformat()
     chat["messages"].append({
@@ -224,8 +240,9 @@ def api_chat_message(chat_id):
         "ts":              now,
     })
 
-    # Auto-title from first message
-    if chat["title"] == "New Chat" and len(chat["messages"]) == 1:
+    # Auto-title from first message (quick fallback, replaced by smart title later)
+    is_first_message = chat["title"] == "New Chat" and len(chat["messages"]) == 1
+    if is_first_message:
         title_src = content or (file_names[0] if file_names else "Image")
         chat["title"] = title_src[:72] + ("…" if len(title_src) > 72 else "")
 
@@ -233,54 +250,123 @@ def api_chat_message(chat_id):
     _save_chat(chat)
 
     messages = chat["messages"]
+    ollama_msgs = _build_ollama_messages(messages)
+    memory_context = _get_memory_context()
 
     def generate():
         tokens: list[str] = []
 
         try:
-            # Build Ollama messages — include image b64 where present
-            ollama_msgs = []
-            for m in messages:
-                om = {"role": m["role"], "content": m["content"]}
-                if m.get("images"):
-                    om["images"] = [img["b64"] for img in m["images"]]
-                ollama_msgs.append(om)
-
-            payload = json.dumps({
-                "model":    chat["model"],
-                "messages": ollama_msgs,
-                "stream":   True,
-            }).encode()
-            req = urllib.request.Request(
-                f"{OLLAMA_BASE}/api/chat",
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST",
+            gen = chat_with_tools(
+                model=chat["model"],
+                messages=ollama_msgs,
+                tools_enabled=tools_on,
+                memory_context=memory_context,
             )
-            with urllib.request.urlopen(req, timeout=300) as resp:
-                for raw in resp:
-                    raw = raw.decode().strip()
-                    if not raw:
-                        continue
+            for sse_line in gen:
+                yield sse_line
+                # Capture tokens for saving
+                if sse_line.startswith("data: "):
                     try:
-                        chunk = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    token = chunk.get("message", {}).get("content", "")
-                    if token:
-                        tokens.append(token)
-                        yield f"data: {json.dumps({'token': token})}\n\n"
-                    if chunk.get("done"):
-                        break
+                        d = json.loads(sse_line[6:].strip())
+                        if "token" in d:
+                            tokens.append(d["token"])
+                    except (json.JSONDecodeError, KeyError):
+                        pass
         except Exception as e:
             err = f"[Ollama error: {e}]"
             tokens.append(err)
             yield f"data: {json.dumps({'token': err})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
 
         # Persist assistant reply
         assistant_text = "".join(tokens)
         now2 = datetime.now().isoformat()
-        chat["messages"].append({"role": "assistant", "content": assistant_text, "images": [], "file_names": [], "ts": now2})
+        chat["messages"].append({
+            "role": "assistant",
+            "content": assistant_text,
+            "images": [],
+            "file_names": [],
+            "ts": now2,
+        })
+        chat["updated_at"] = now2
+        _save_chat(chat)
+
+        # Smart auto-title for first message
+        if is_first_message and assistant_text:
+            _auto_title_async(chat["id"], chat["model"], content, assistant_text)
+
+        # Extract memories in background
+        try:
+            from memory import extract_memories_async
+            extract_memories_async(chat["model"], content, assistant_text)
+        except Exception:
+            pass
+
+        yield f"data: {json.dumps({'done': True, 'title': chat['title']})}\n\n"
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.route("/api/chats/<chat_id>/retry", methods=["POST"])
+def api_chat_retry(chat_id):
+    chat = _load_chat(chat_id)
+    if not chat:
+        return jsonify({"error": "Not found"}), 404
+
+    messages = chat["messages"]
+
+    # Strip trailing assistant message
+    if messages and messages[-1]["role"] == "assistant":
+        messages.pop()
+        chat["messages"] = messages
+        _save_chat(chat)
+
+    if not messages or messages[-1]["role"] != "user":
+        return jsonify({"error": "No user message to retry"}), 400
+
+    ollama_msgs = _build_ollama_messages(messages)
+    tools_on = chat.get("tools_enabled", True)
+    memory_context = _get_memory_context()
+
+    def generate():
+        tokens: list[str] = []
+
+        try:
+            gen = chat_with_tools(
+                model=chat["model"],
+                messages=ollama_msgs,
+                tools_enabled=tools_on,
+                memory_context=memory_context,
+            )
+            for sse_line in gen:
+                yield sse_line
+                if sse_line.startswith("data: "):
+                    try:
+                        d = json.loads(sse_line[6:].strip())
+                        if "token" in d:
+                            tokens.append(d["token"])
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+        except Exception as e:
+            err = f"[Ollama error: {e}]"
+            tokens.append(err)
+            yield f"data: {json.dumps({'token': err})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
+
+        assistant_text = "".join(tokens)
+        now2 = datetime.now().isoformat()
+        chat["messages"].append({
+            "role": "assistant",
+            "content": assistant_text,
+            "images": [],
+            "file_names": [],
+            "ts": now2,
+        })
         chat["updated_at"] = now2
         _save_chat(chat)
 
@@ -291,6 +377,107 @@ def api_chat_message(chat_id):
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ── Memory routes ─────────────────────────────────────────────────────────────
+
+@app.route("/api/memory")
+def api_memory_list():
+    try:
+        from memory import list_memories
+        return jsonify(list_memories())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/memory/<int:memory_id>", methods=["DELETE"])
+def api_memory_delete(memory_id):
+    try:
+        from memory import delete_memory
+        delete_memory(memory_id)
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ── Chat search ───────────────────────────────────────────────────────────────
+
+@app.route("/api/chats/search")
+def api_chats_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify([])
+    try:
+        from memory import search_chats
+        return jsonify(search_chats(q))
+    except Exception:
+        # Fallback: simple substring search
+        results = []
+        for chat_summary in _all_chats():
+            chat = _load_chat(chat_summary["id"])
+            if not chat:
+                continue
+            for m in chat.get("messages", []):
+                content = m.get("display_content") or m.get("content", "")
+                if q.lower() in content.lower():
+                    results.append({
+                        "chat_id": chat["id"],
+                        "title": chat["title"],
+                        "snippet": content[:150],
+                        "updated_at": chat["updated_at"],
+                    })
+                    break
+        return jsonify(results[:20])
+
+
+# ── Knowledge base routes ─────────────────────────────────────────────────────
+
+@app.route("/knowledge")
+def knowledge_page():
+    return render_template("knowledge.html")
+
+
+@app.route("/api/knowledge/documents")
+def api_knowledge_docs():
+    try:
+        from knowledge import list_documents
+        return jsonify(list_documents())
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/knowledge/upload", methods=["POST"])
+def api_knowledge_upload():
+    try:
+        from knowledge import ingest_file
+        uploaded = request.files.getlist("files")
+        results = []
+        for f in uploaded:
+            result = ingest_file(f.filename, f.read())
+            results.append(result)
+        return jsonify(results)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/knowledge/<int:doc_id>", methods=["DELETE"])
+def api_knowledge_delete(doc_id):
+    try:
+        from knowledge import delete_document
+        delete_document(doc_id)
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/knowledge/reindex", methods=["POST"])
+def api_knowledge_reindex():
+    try:
+        from knowledge import reindex_all
+        reindex_all()
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":
