@@ -81,8 +81,17 @@
   .modal-close { background: none; border: none; color: var(--text-dim); font-size: 18px; cursor: pointer; padding: 0 4px; }
   .modal-close:hover { color: var(--text); }
   label.field-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; display: block; margin-bottom: 6px; }
-  input[type="text"], select { background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 13px; padding: 9px 12px; border-radius: 4px; width: 100%; outline: none; transition: border-color 0.15s; appearance: none; }
+  input[type="text"], input[type="password"], select { background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 13px; padding: 9px 12px; border-radius: 4px; width: 100%; outline: none; transition: border-color 0.15s; appearance: none; }
   input:focus, select:focus { border-color: var(--accent); }
+  .sc-connect-btn { background: var(--accent); color: #000; border: none; font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 8px 18px; border-radius: 4px; cursor: pointer; transition: opacity 0.15s; flex-shrink: 0; }
+  .sc-connect-btn:hover { opacity: 0.85; }
+  .sc-connect-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sc-token-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .sc-token-row { display: flex; gap: 8px; align-items: center; }
+  .sc-token-row input { flex: 1; font-size: 12px; padding: 7px 10px; }
+  .sc-msg { font-family: var(--mono); font-size: 12px; margin-top: 6px; display: none; }
+  .sc-msg.ok  { color: var(--ok); display: block; }
+  .sc-msg.err { color: var(--danger); display: block; }
   select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; cursor: pointer; }
   .modal-btn { background: var(--accent); color: #000; border: none; font-family: var(--mono); font-size: 13px; font-weight: 600; padding: 11px; border-radius: 4px; cursor: pointer; width: 100%; transition: opacity 0.15s; }
   .modal-btn:hover { opacity: 0.9; }
@@ -175,13 +184,40 @@
     }
 
     if (!account.sc_ok) {
+      const platformLabel = account.platform.charAt(0).toUpperCase() + account.platform.slice(1);
+      let formFields = '';
+      let scopeNote  = '';
+      if (account.platform === 'github') {
+        scopeNote  = 'Requires <code>repo</code> scope.';
+        formFields = `
+          <div class="sc-token-row">
+            <input type="password" class="sc-token" placeholder="GitHub personal access token" autocomplete="off">
+            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
+          </div>`;
+      } else if (account.platform === 'gitlab') {
+        scopeNote  = 'Requires <code>read_api</code> + <code>write_repository</code> scopes.';
+        formFields = `
+          <div class="sc-token-row">
+            <input type="password" class="sc-token" placeholder="GitLab personal access token" autocomplete="off">
+            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
+          </div>`;
+      } else {
+        scopeNote  = 'Use a Bitbucket App Password with <code>Repositories: Read/Write</code>.';
+        formFields = `
+          <div class="sc-token-row">
+            <input type="text" class="sc-username" placeholder="Bitbucket username" autocomplete="off">
+            <input type="password" class="sc-token" placeholder="App password" autocomplete="off">
+            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
+          </div>`;
+      }
       html += `
         <div class="auth-block" style="margin-top:12px">
-          <h4>Authenticate ${account.platform.charAt(0).toUpperCase() + account.platform.slice(1)}</h4>
-          <div class="auth-step">Launch the auth container:</div>
-          <pre class="cmd">${dockerRun}</pre>
-          <div class="auth-step" style="margin-top:10px">Inside the container, run:</div>
-          <pre class="cmd">${platformCmds}</pre>
+          <h4>Connect ${platformLabel}</h4>
+          <div class="auth-step">${scopeNote}</div>
+          <div class="sc-token-form">
+            ${formFields}
+            <div class="sc-msg"></div>
+          </div>
         </div>`;
     }
 
@@ -287,6 +323,63 @@
 
     btn.disabled = false;
     btn.textContent = 'Create Account';
+  });
+
+  document.getElementById('accounts-list').addEventListener('click', async e => {
+    const btn = e.target.closest('.sc-connect-btn');
+    if (!btn) return;
+
+    const form     = btn.closest('.sc-token-form');
+    const msgEl    = form.querySelector('.sc-msg');
+    const tokenEl  = form.querySelector('.sc-token');
+    const userEl   = form.querySelector('.sc-username');
+    const account  = btn.dataset.account;
+    const platform = btn.dataset.platform;
+    const token    = tokenEl ? tokenEl.value.trim() : '';
+    const username = userEl  ? userEl.value.trim()  : '';
+
+    msgEl.className = 'sc-msg';
+    msgEl.textContent = '';
+
+    if (!token) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Token is required.';
+      return;
+    }
+    if (platform === 'bitbucket' && !username) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Username is required for Bitbucket.';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+
+    try {
+      const resp = await fetch(`/api/accounts/${account}/auth/sc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, username, platform }),
+      });
+      const data = await resp.json();
+      if (data.error) {
+        msgEl.className = 'sc-msg err';
+        msgEl.textContent = data.error;
+        btn.disabled = false;
+        btn.textContent = 'Connect';
+      } else {
+        msgEl.className = 'sc-msg ok';
+        msgEl.textContent = '✓ Connected';
+        await loadAccounts();
+        const card = document.querySelector(`[data-name="${account}"]`);
+        if (card) card.classList.add('open');
+      }
+    } catch(err) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Request failed.';
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+    }
   });
 
   loadAccounts();

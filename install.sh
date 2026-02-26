@@ -385,6 +385,7 @@ After=network.target
 [Service]
 User=$USER
 WorkingDirectory=$INSTALL_DIR/ui
+Environment=OLLAMA_BASE=${OLLAMA_BASE:-http://localhost:11434}
 ExecStart=$VENV/bin/python $INSTALL_DIR/ui/app.py
 Restart=always
 RestartSec=5

@@ -363,6 +363,11 @@ if $SETUP_LAUNCH_AGENT; then
         <string>${VENV}/bin/python</string>
         <string>${INSTALL_DIR}/ui/app.py</string>
     </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>OLLAMA_BASE</key>
+        <string>${OLLAMA_BASE:-http://localhost:11434}</string>
+    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>

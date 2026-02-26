@@ -57,7 +57,7 @@ except ImportError:
 
 # ── Constants ────────────────────────────────────────────────────────
 
-OLLAMA_BASE_URL = "http://localhost:11434"
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE", "http://localhost:11434")
 CLAUDE_TIMEOUT = 600   # seconds to wait for a Claude Code subprocess
 AGENT_TIMEOUT  = 180   # seconds to wait for a single Ollama agent
 MAX_RETRIES    = 1     # how many times to retry a broken agent response
@@ -1033,7 +1033,17 @@ def senior_commit(
     # Stage, commit, push — pass account env so git credential helper uses the right account
     env = _build_env(account)
     subprocess.run(["git", "add", "-A"], cwd=project_dir, env=env, check=True)
-    subprocess.run(["git", "commit", "-m", commit_msg], cwd=project_dir, env=env, check=True)
+    commit_result = subprocess.run(
+        ["git", "commit", "-m", commit_msg],
+        capture_output=True, text=True, cwd=project_dir, env=env,
+    )
+    if commit_result.returncode != 0:
+        output = commit_result.stdout + commit_result.stderr
+        if "nothing to commit" in output or "nothing added to commit" in output:
+            log("  ⚠ Nothing to commit — no changes were made. Skipping push and PR creation.", YELLOW)
+        else:
+            log(f"  ✗ git commit failed: {output.strip()}", RED)
+        return
     push_result = subprocess.run(
         ["git", "push", "-u", "origin", plan.branch_name],
         capture_output=True, text=True, cwd=project_dir, env=env,
@@ -1044,6 +1054,15 @@ def senior_commit(
     log(f"  ✓ Committed and pushed: {commit_msg}", GREEN)
 
     if no_pr:
+        return
+
+    # Check if there are commits to PR before attempting
+    diff_check = subprocess.run(
+        ["git", "log", f"main..{plan.branch_name}", "--oneline"],
+        capture_output=True, text=True, cwd=project_dir, env=env,
+    )
+    if not diff_check.stdout.strip():
+        log("  ⚠ No commits between main and branch — skipping PR creation.", YELLOW)
         return
 
     # Create PR/MR
@@ -1099,6 +1118,9 @@ def _fix_invalid_json_escapes(s: str) -> str:
 
 def extract_json(text: str) -> Optional[dict | list]:
     """Extract the first JSON object or array from a Claude response."""
+    if not isinstance(text, str):
+        return None
+
     def try_parse(s: str) -> Optional[dict | list]:
         try:
             return json.loads(s)
@@ -1244,9 +1266,11 @@ def build_agent_prompt(subtask: Subtask, project_dir: Path, task_description: st
     context_blocks = []
     for rel_path in subtask.files_to_read:
         full_path = project_dir / rel_path
-        if full_path.exists():
+        if full_path.is_file():
             content = full_path.read_text()[:4000]
             context_blocks.append(f"### {rel_path}\n```\n{content}\n```")
+        elif full_path.is_dir():
+            context_blocks.append(f"### {rel_path}\n(this is a directory, not a file)")
         else:
             context_blocks.append(f"### {rel_path}\n(file does not exist yet — you may need to create it)")
 
@@ -1657,10 +1681,13 @@ def build_commit_prompt(
 
         ## Instructions
         1. Stage all changes: `git add -A`
-        2. Commit with a clear, descriptive message summarising what changed.
+        2. Check whether anything was staged: `git diff --cached --stat`
+           - If the output is empty (nothing staged), stop immediately. Do NOT commit,
+             push, or create a PR — there is nothing to ship.
+        3. Commit with a clear, descriptive message summarising what changed.
            Format: `<type>: <short description>`
            Types: feat, fix, refactor, test, docs, chore
-        3. Push the branch: `git push -u origin {plan.branch_name}`
+        4. Push the branch: `git push -u origin {plan.branch_name}`
         {pr_instruction}{issue_str}
 
         ## Important
@@ -1713,29 +1740,30 @@ def get_wip_diff(project_dir: Path) -> str:
     return diff_result.stdout[:6000]
 
 
-def git_create_branch(branch_name: str, project_dir: Path) -> bool:
+def git_create_branch(branch_name: str, project_dir: Path) -> Optional[str]:
+    """Create (or uniquify) a branch and return the actual branch name used, or None on failure."""
     # Check if branch exists
     check_result = subprocess.run(
         ["git", "rev-parse", "--verify", branch_name],
         capture_output=True, text=True, cwd=project_dir
     )
-    
+
     # If branch exists, append timestamp
     if check_result.returncode == 0:
         from datetime import datetime
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         branch_name = f"{branch_name}-{timestamp}"
         log(f"  Branch already exists, using: {branch_name}", YELLOW)
-    
+
     result = subprocess.run(
         ["git", "checkout", "-b", branch_name],
         capture_output=True, text=True, cwd=project_dir
     )
     if result.returncode != 0:
         log(f"  ✗ Could not create branch '{branch_name}': {result.stderr.strip()}", RED)
-        return False
+        return None
     log(f"  ✓ Created branch: {branch_name}", GREEN)
-    return True
+    return branch_name
 
 # ── Main orchestration pipeline ──────────────────────────────────────
 
@@ -1851,6 +1879,9 @@ def main() -> None:
         conflict_str = "\n".join(conflicts)
         retry_prompt = planning_prompt + f"\n\nYour previous plan had file assignment conflicts:\n{conflict_str}\nPlease fix the partitioning so no file is assigned to more than one subtask."
         plan_output = run_claude(retry_prompt, project_dir, args.account, label="Claude Re-Planner")
+        if not plan_output:
+            log("ERROR: Claude Re-Planner failed (no output). Check authentication and try again.", RED)
+            sys.exit(1)
         plan = parse_plan(plan_output)
         if not plan:
             log("ERROR: Could not parse corrected plan.", RED)
@@ -1888,8 +1919,10 @@ def main() -> None:
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=project_dir
     )
     base_sha = base_sha_result.stdout.strip() if base_sha_result.returncode == 0 else None
-    if not git_create_branch(plan.branch_name, project_dir):
+    actual_branch = git_create_branch(plan.branch_name, project_dir)
+    if actual_branch is None:
         sys.exit(1)
+    plan.branch_name = actual_branch  # keep in sync if a timestamp suffix was added
 
     # ── Step 4: Run agents ───────────────────────────────────────────
     log_phase("STEP 4 / 5 — Running Local LLM Agents")

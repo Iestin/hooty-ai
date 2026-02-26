@@ -57,6 +57,16 @@ orchestrator.py  ─── reads task from: prompt / .md file / GitHub issue
 | Node.js 22 | Required runtime for Claude Code | Host |
 | Git | Branch management, commits, PRs | Host + containers |
 
+### Ollama endpoint
+
+By default, Code Conductor connects to Ollama at `http://localhost:11434`. To change this (e.g. to use a remote Ollama instance or route through [Hooty AI](#using-with-hooty-ai)), set the `OLLAMA_BASE` environment variable:
+
+```bash
+export OLLAMA_BASE=http://localhost:7840
+```
+
+This is used by both `orchestrator.py` (CLI) and the web UI. When running as a service, the environment variable is set in the LaunchAgent plist (macOS) or systemd unit (Linux) — the installer configures this automatically if `OLLAMA_BASE` is set when you run the installer.
+
 ---
 
 ## Quickstart
@@ -595,6 +605,36 @@ ollama pull deepseek-coder:6.7b
 # Rebuild Docker base image (picks up Node/npm updates)
 docker build --no-cache -t claude-base ~/docker/claude-base/
 ```
+
+---
+
+## Using with Hooty AI
+
+[Hooty AI](https://github.com/Iestin/hooty-ai) is an optional middleware layer that sits between Code Conductor and Ollama. It adds system prompt injection, smart model routing, web search, and other tool capabilities to all Ollama requests.
+
+To route Code Conductor through Hooty AI, set the `OLLAMA_BASE` environment variable:
+
+```bash
+export OLLAMA_BASE=http://localhost:7840
+```
+
+For the web UI service, add it to the LaunchAgent plist (macOS) or systemd unit (Linux):
+
+**macOS** (`~/Library/LaunchAgents/com.code-conductor.ui.plist`):
+```xml
+<key>EnvironmentVariables</key>
+<dict>
+    <key>OLLAMA_BASE</key>
+    <string>http://localhost:7840</string>
+</dict>
+```
+
+**Linux** (`/etc/systemd/system/code-conductor-ui.service`):
+```ini
+Environment=OLLAMA_BASE=http://localhost:7840
+```
+
+Code Conductor uses Ollama's `/api/generate`, `/api/chat`, `/api/tags`, and `/api/show` endpoints — all of which Hooty AI proxies transparently.
 
 ---
 

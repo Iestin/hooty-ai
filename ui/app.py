@@ -20,6 +20,7 @@ from flask import Flask, render_template, request, Response, stream_with_context
 
 app = Flask(__name__)
 
+OLLAMA_BASE       = os.environ.get("OLLAMA_BASE", "http://localhost:11434")
 CONDUCTOR_PATH    = os.path.expanduser("~/code-conductor/orchestrator.py")
 PROJECTS_BASE     = os.path.expanduser("~/projects")
 RUNS_DIR          = os.path.expanduser("~/code-conductor/runs")
@@ -98,6 +99,12 @@ def get_accounts() -> list[str]:
 def detect_platform(account: str) -> str:
     """Return 'github', 'gitlab', or 'bitbucket' by inspecting credential dirs."""
     home = os.path.expanduser("~")
+    marker = os.path.join(home, ".config", f"gh-{account}", ".platform")
+    if os.path.exists(marker):
+        with open(marker) as f:
+            p = f.read().strip()
+        if p in ("github", "gitlab", "bitbucket"):
+            return p
     if os.path.exists(os.path.join(home, ".config", f"gh-{account}", "hosts.yml")):
         return "github"
     if os.path.exists(os.path.join(home, ".config", f"glab-{account}", "config.yml")):
@@ -384,7 +391,87 @@ def api_accounts_create():
     os.makedirs(os.path.join(home, ".config", f"gh-{name}"), exist_ok=True)
     if platform == "gitlab":
         os.makedirs(os.path.join(home, ".config", f"glab-{name}"), exist_ok=True)
+    marker_path = os.path.join(home, ".config", f"gh-{name}", ".platform")
+    with open(marker_path, "w") as f:
+        f.write(platform)
     return jsonify(get_account_details(name))
+
+@app.route("/api/accounts/<account>/auth/sc", methods=["POST"])
+def api_accounts_auth_sc(account: str):
+    body     = request.get_json(force=True)
+    token    = (body.get("token") or "").strip()
+    username = (body.get("username") or "").strip()
+    platform = (body.get("platform") or "").strip()
+    home     = os.path.expanduser("~")
+
+    if not token:
+        return jsonify({"error": "Token is required"}), 400
+    if platform not in ("github", "gitlab", "bitbucket"):
+        return jsonify({"error": "Unknown platform"}), 400
+
+    try:
+        if platform == "github":
+            req = urllib.request.Request(
+                "https://api.github.com/user",
+                headers={"Authorization": f"token {token}", "User-Agent": "code-conductor"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                user_data = json.loads(resp.read())
+            gh_user = user_data.get("login", username or "unknown")
+            gh_dir  = os.path.join(home, ".config", f"gh-{account}")
+            os.makedirs(gh_dir, exist_ok=True)
+            hosts_content = (
+                f"github.com:\n"
+                f"    oauth_token: {token}\n"
+                f"    user: {gh_user}\n"
+                f"    git_protocol: https\n"
+            )
+            with open(os.path.join(gh_dir, "hosts.yml"), "w") as f:
+                f.write(hosts_content)
+
+        elif platform == "gitlab":
+            req = urllib.request.Request(
+                "https://gitlab.com/api/v4/user",
+                headers={"PRIVATE-TOKEN": token, "User-Agent": "code-conductor"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                json.loads(resp.read())
+            glab_dir = os.path.join(home, ".config", f"glab-{account}")
+            os.makedirs(glab_dir, exist_ok=True)
+            config_content = (
+                f"git_protocol: https\n"
+                f"api_protocol: https\n"
+                f"hosts:\n"
+                f"  gitlab.com:\n"
+                f"    token: {token}\n"
+                f"    api_host: gitlab.com\n"
+                f"    git_protocol: https\n"
+                f"    api_protocol: https\n"
+            )
+            with open(os.path.join(glab_dir, "config.yml"), "w") as f:
+                f.write(config_content)
+
+        elif platform == "bitbucket":
+            if not username:
+                return jsonify({"error": "Username is required for Bitbucket"}), 400
+            credentials = base64.b64encode(f"{username}:{token}".encode()).decode()
+            req = urllib.request.Request(
+                "https://api.bitbucket.org/2.0/user",
+                headers={"Authorization": f"Basic {credentials}", "User-Agent": "code-conductor"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                json.loads(resp.read())
+            gh_dir = os.path.join(home, ".config", f"gh-{account}")
+            os.makedirs(gh_dir, exist_ok=True)
+            with open(os.path.join(gh_dir, ".git-credentials"), "w") as f:
+                f.write(f"https://{username}:{token}@bitbucket.org\n")
+
+    except urllib.error.HTTPError as e:
+        return jsonify({"error": f"Authentication failed: {e.code} {e.reason}"}), 400
+    except Exception as e:
+        return jsonify({"error": f"Request failed: {str(e)}"}), 500
+
+    return jsonify(get_account_details(account))
 
 @app.route("/api/context", methods=["GET"])
 def api_context_get():
@@ -430,7 +517,7 @@ def api_run_config():
 @app.route("/api/models")
 def api_models():
     try:
-        with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=3) as resp:
+        with urllib.request.urlopen(f"{OLLAMA_BASE}/api/tags", timeout=3) as resp:
             data = json.loads(resp.read())
         names = sorted(
             m["name"] for m in data.get("models", [])
@@ -1079,7 +1166,7 @@ def api_conversation_message(conv_id):
                     "model": model, "messages": ollama_messages, "stream": True
                 }).encode()
                 req = urllib.request.Request(
-                    "http://localhost:11434/api/chat",
+                    f"{OLLAMA_BASE}/api/chat",
                     data=req_data,
                     headers={"Content-Type": "application/json"},
                     method="POST",
