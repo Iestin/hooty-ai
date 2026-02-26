@@ -451,6 +451,90 @@
   }
   .scroll-btn:hover { border-color: var(--accent); color: var(--accent); }
   .scroll-btn.visible { display: flex; }
+
+  /* ── Tool activity indicators ── */
+  .tool-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .tool-indicator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    padding: 4px 8px;
+    background: #111;
+    border-left: 2px solid var(--accent);
+    border-radius: 0 4px 4px 0;
+  }
+  .tool-indicator .tool-spinner {
+    width: 12px; height: 12px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tool-indicator.done .tool-spinner {
+    display: none;
+  }
+  .tool-indicator .tool-check {
+    display: none;
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .tool-indicator.done .tool-check {
+    display: inline;
+  }
+  .tool-indicator .tool-label {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tool-result-toggle {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 10px;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+  .tool-result-toggle:hover { color: var(--accent); }
+  .tool-result-block {
+    display: none;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin: 2px 0 4px 22px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-mid);
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .tool-result-block.open { display: block; }
+  .tool-result-block::-webkit-scrollbar { width: 4px; }
+  .tool-result-block::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Tools badge in model selector ── */
+  .tools-badge {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--accent);
+    background: var(--accent-dim);
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-left: 4px;
+  }
 </style>
 </head>
 <body>
@@ -551,6 +635,49 @@ let isStreaming   = false;
 let accounts      = [];
 let allModels     = [];
 
+// ── Tool display helpers ─────────────────────────────────────────────────────
+const TOOL_LABELS = {
+  read_file: 'Read file',
+  write_file: 'Write file',
+  edit_file: 'Edit file',
+  list_directory: 'List directory',
+  run_command: 'Run command',
+  git_status: 'Git status',
+  git_diff: 'Git diff',
+  git_commit: 'Git commit',
+  search_code: 'Search code',
+};
+
+function toolArgsSummary(name, args) {
+  if (!args) return '';
+  switch (name) {
+    case 'read_file':
+    case 'write_file':
+    case 'edit_file':
+      return args.path || '';
+    case 'list_directory':
+      return args.path || '.';
+    case 'run_command':
+      return (args.command || '').slice(0, 60);
+    case 'git_commit':
+      return (args.message || '').slice(0, 50);
+    case 'search_code':
+      return args.pattern || '';
+    default:
+      return '';
+  }
+}
+
+function toggleToolResult(btn) {
+  const block = btn.parentElement.nextElementSibling;
+  if (block && block.classList.contains('tool-result-block')) {
+    const open = block.classList.toggle('open');
+    btn.textContent = open ? 'hide' : 'show';
+  }
+}
+
+let _toolCounter = 0;
+
 // ── Init ─────────────────────────────────────────────────────────────────────
 async function init() {
   await Promise.all([loadAccounts(), loadModels()]);
@@ -589,9 +716,14 @@ async function onAccountChange() {
 async function loadModels() {
   try {
     const resp = await fetch('/api/models');
-    allModels = await resp.json();
+    const raw = await resp.json();
+    // Normalize: API now returns [{name, supports_tools}] or legacy string[]
+    allModels = raw.map(m => typeof m === 'string' ? {name: m, supports_tools: false} : m);
     const sel = document.getElementById('newModel');
-    const ollama = allModels.map(m => `<option value="${m}">${m}</option>`).join('');
+    const ollama = allModels.map(m => {
+      const badge = m.supports_tools ? ' [tools]' : '';
+      return `<option value="${m.name}">${m.name}${badge}</option>`;
+    }).join('');
     sel.innerHTML = `<option value="claude">claude (Claude Code)</option>${ollama}`;
   } catch(e) {}
 }
@@ -811,6 +943,48 @@ async function handleSend() {
         if (!line.startsWith('data: ')) continue;
         let data;
         try { data = JSON.parse(line.slice(6)); } catch { continue; }
+
+        if (data.tool_call) {
+          // Add a spinning tool indicator
+          const toolArea = assistantEl.querySelector('.tool-activity');
+          if (toolArea) {
+            const tc = data.tool_call;
+            const label = TOOL_LABELS[tc.name] || tc.name;
+            const summary = toolArgsSummary(tc.name, tc.args);
+            const id = 'tool-' + (++_toolCounter);
+            toolArea.insertAdjacentHTML('beforeend',
+              `<div class="tool-indicator" id="${id}">` +
+                `<div class="tool-spinner"></div>` +
+                `<span class="tool-check">&#10003;</span>` +
+                `<span class="tool-label">${escHtml(label)}${summary ? ' — ' + escHtml(summary) : ''}</span>` +
+              `</div>`
+            );
+            toolArea.dataset.lastToolId = id;
+            scrollToBottomIfNear();
+          }
+        }
+
+        if (data.tool_result) {
+          // Mark the last indicator as done and add collapsible result
+          const toolArea = assistantEl.querySelector('.tool-activity');
+          if (toolArea && toolArea.dataset.lastToolId) {
+            const indicator = document.getElementById(toolArea.dataset.lastToolId);
+            if (indicator) {
+              indicator.classList.add('done');
+              // Add show/hide toggle
+              indicator.insertAdjacentHTML('beforeend',
+                `<button class="tool-result-toggle" onclick="toggleToolResult(this)">show</button>`
+              );
+              // Add collapsible result block after the indicator
+              const resultBlock = document.createElement('div');
+              resultBlock.className = 'tool-result-block';
+              resultBlock.textContent = data.tool_result.result || '(no output)';
+              indicator.after(resultBlock);
+            }
+          }
+          scrollToBottomIfNear();
+        }
+
         if (data.token !== undefined) {
           fullContent += data.token;
           bubbleEl.innerHTML = renderMarkdown(fullContent) + '<span class="cursor"></span>';
@@ -849,8 +1023,10 @@ function appendMessage(role, content) {
   const div = document.createElement('div');
   div.className = `message ${role}`;
   const label = role === 'user' ? 'you' : currentModelLabel();
+  const toolArea = role === 'assistant' ? '<div class="tool-activity"></div>' : '';
   div.innerHTML = `
     <div class="message-role">${escHtml(label)}</div>
+    ${toolArea}
     <div class="message-bubble">${content ? renderMarkdown(content) : ''}</div>
   `;
   container.appendChild(div);

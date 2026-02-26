@@ -18,6 +18,8 @@ import base64
 from datetime import datetime
 from flask import Flask, render_template, request, Response, stream_with_context, jsonify
 
+from chat_tools import TOOL_DEFS, execute_tool, model_supports_tools
+
 app = Flask(__name__)
 
 OLLAMA_BASE       = os.environ.get("OLLAMA_BASE", "http://localhost:11434")
@@ -514,16 +516,27 @@ def api_run_config():
             pass
     return jsonify({})
 
+_tool_capable_cache: dict[str, bool] = {}
+
+def _is_tool_capable(model: str) -> bool:
+    """Check if an Ollama model supports tool calling (cached per session)."""
+    if model not in _tool_capable_cache:
+        _tool_capable_cache[model] = model_supports_tools(model)
+    return _tool_capable_cache[model]
+
 @app.route("/api/models")
 def api_models():
     try:
         with urllib.request.urlopen(f"{OLLAMA_BASE}/api/tags", timeout=3) as resp:
             data = json.loads(resp.read())
-        names = sorted(
-            m["name"] for m in data.get("models", [])
-            if "coder" in m["name"].lower()
-        )
-        return jsonify(names)
+        models = []
+        for m in sorted(data.get("models", []), key=lambda x: x["name"]):
+            name = m["name"]
+            models.append({
+                "name": name,
+                "supports_tools": _is_tool_capable(name),
+            })
+        return jsonify(models)
     except Exception:
         return jsonify([])
 
@@ -1076,6 +1089,136 @@ def api_conversation_rename(conv_id):
     save_conversation(conv)
     return jsonify({"ok": True})
 
+MAX_TOOL_ROUNDS = 10
+
+def _build_tool_system_prompt(project_dir: str) -> str:
+    """Build a system prompt that describes available tools and project context."""
+    parts = [
+        "You are a helpful AI coding assistant. You have access to tools that let you "
+        "read files, write files, edit code, run commands, search code, and manage git. "
+        "Use these tools to actively help the user — don't just give instructions, "
+        "take action. Read files before editing them. Verify changes work when possible.",
+    ]
+    if project_dir and os.path.isdir(project_dir):
+        parts.append(f"\nYou are working in the project at: {project_dir}")
+        claude_md = os.path.join(project_dir, "CLAUDE.md")
+        if os.path.exists(claude_md):
+            try:
+                content = open(claude_md).read()[:3000]
+                parts.append(f"\nProject context (CLAUDE.md):\n{content}")
+            except IOError:
+                pass
+    return "\n".join(parts)
+
+
+def _ollama_tool_loop(model: str, messages: list[dict],
+                      project_dir: str, assistant_tokens: list[str]):
+    """
+    Generator: agentic tool-calling loop for Ollama models.
+
+    Yields SSE-formatted strings with tool_call, tool_result, token, and done events.
+    Appends final text to assistant_tokens list.
+    """
+    system_content = _build_tool_system_prompt(project_dir)
+    ollama_messages = [{"role": "system", "content": system_content}]
+    for msg in messages:
+        ollama_messages.append({"role": msg["role"], "content": msg["content"]})
+
+    prev_calls = set()  # track (name, args_json) to detect duplicates
+
+    for _round in range(MAX_TOOL_ROUNDS):
+        # Non-streaming call with tools to detect tool_calls
+        try:
+            req_data = json.dumps({
+                "model": model, "messages": ollama_messages,
+                "stream": False, "tools": TOOL_DEFS,
+            }).encode()
+            req = urllib.request.Request(
+                f"{OLLAMA_BASE}/api/chat",
+                data=req_data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                response = json.loads(resp.read())
+        except Exception as e:
+            err = f"[Ollama error: {e}]"
+            assistant_tokens.append(err)
+            yield f"data: {json.dumps({'token': err})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
+            return
+
+        msg = response.get("message", {})
+        tool_calls = msg.get("tool_calls")
+
+        if not tool_calls:
+            break
+
+        # Add assistant message with tool calls to conversation
+        ollama_messages.append(msg)
+
+        for tc in tool_calls:
+            func = tc.get("function", {})
+            tool_name = func.get("name", "unknown")
+            tool_args = func.get("arguments", {})
+
+            # Detect duplicate calls to prevent infinite loops
+            call_key = (tool_name, json.dumps(tool_args, sort_keys=True))
+            if call_key in prev_calls:
+                # Break out of tool loop on duplicate
+                break
+            prev_calls.add(call_key)
+
+            # Notify frontend of tool call
+            yield f"data: {json.dumps({'tool_call': {'name': tool_name, 'args': tool_args}})}\n\n"
+
+            # Execute tool scoped to project directory
+            result = execute_tool(tool_name, tool_args, project_dir)
+
+            # Notify frontend of result (truncated for display)
+            summary = result[:500] + "..." if len(result) > 500 else result
+            yield f"data: {json.dumps({'tool_result': {'name': tool_name, 'result': summary}})}\n\n"
+
+            # Add tool result to conversation for the model
+            ollama_messages.append({"role": "tool", "content": result})
+        else:
+            # Inner for-loop completed without break — continue outer loop
+            continue
+        # Inner for-loop broke (duplicate detected) — break outer loop too
+        break
+
+    # Final streaming response (no tools)
+    try:
+        req_data = json.dumps({
+            "model": model, "messages": ollama_messages, "stream": True,
+        }).encode()
+        req = urllib.request.Request(
+            f"{OLLAMA_BASE}/api/chat",
+            data=req_data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            for raw_line in resp:
+                raw_line = raw_line.decode().strip()
+                if not raw_line:
+                    continue
+                try:
+                    data = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    continue
+                token = data.get("message", {}).get("content", "")
+                if token:
+                    assistant_tokens.append(token)
+                    yield f"data: {json.dumps({'token': token})}\n\n"
+                if data.get("done"):
+                    break
+    except Exception as e:
+        err = f"[Ollama error: {e}]"
+        assistant_tokens.append(err)
+        yield f"data: {json.dumps({'token': err})}\n\n"
+
+
 @app.route("/api/conversations/<conv_id>/message", methods=["POST"])
 def api_conversation_message(conv_id):
     conv = get_conversation(conv_id)
@@ -1144,8 +1287,13 @@ def api_conversation_message(conv_id):
                 assistant_tokens.append(err_token)
                 yield f"data: {json.dumps({'token': err_token})}\n\n"
 
+        elif _is_tool_capable(model):
+            # ── Ollama with tool calling ─────────────────────────────────
+            yield from _ollama_tool_loop(model, messages, project_dir,
+                                         assistant_tokens)
+
         else:
-            # ── Ollama /api/chat ─────────────────────────────────────────
+            # ── Ollama plain chat (no tool support) ──────────────────────
             ollama_messages = []
             system_content  = "You are a helpful AI assistant for software development."
             if project_dir and os.path.isdir(project_dir):
