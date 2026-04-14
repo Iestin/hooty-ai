@@ -227,6 +227,7 @@
   <nav class="nav-links">
     <a href="/" class="nav-link">New Job</a>
     <a href="/jobs" class="nav-link active">Jobs</a>
+    <a href="/reviews" class="nav-link">Reviews</a>
     <a href="/accounts" class="nav-link">Accounts</a>
     <a href="/context" class="nav-link">Context</a>
     <a href="/chat" class="nav-link">Chat</a>
@@ -265,6 +266,7 @@
 </div>
 
 <script>
+  const BASE = window.location.origin;
   let currentJobId = null;
   let currentReader = null;
   let refreshInterval = null;
@@ -384,7 +386,7 @@
   // ── Fetch and refresh job list ──
   async function loadJobs() {
     try {
-      const resp = await fetch('/api/jobs');
+      const resp = await fetch(BASE + '/api/jobs');
       const jobs = await resp.json();
       renderJobs(jobs);
     } catch (e) {
@@ -410,7 +412,7 @@
     // Fetch job info for title and status
     let job = null;
     try {
-      const resp = await fetch('/api/jobs/' + jobId);
+      const resp = await fetch(BASE + '/api/jobs/' + jobId);
       job = await resp.json();
       document.getElementById('detail-title').textContent =
         `${job.project || '?'} — ${job.source_summary || ''}`;
@@ -431,7 +433,7 @@
       // Completed job — load saved log directly, no streaming needed
       try {
         printHeader(job);
-        const resp = await fetch('/api/jobs/' + jobId + '/log');
+        const resp = await fetch(BASE + '/api/jobs/' + jobId + '/log');
         const text = await resp.text();
         for (const line of text.split('\n')) {
           if (line.startsWith('EXIT:')) {
@@ -455,7 +457,7 @@
     while (streaming && currentJobId === jobId) {
       try {
         consoleEl.innerHTML = '';
-        const sseResp = await fetch('/api/jobs/' + jobId + '/stream');
+        const sseResp = await fetch(BASE + '/api/jobs/' + jobId + '/stream');
         const reader = sseResp.body.getReader();
         currentReader = reader;
         const decoder = new TextDecoder();
@@ -486,7 +488,7 @@
 
         // Check whether the job actually finished before deciding to retry
         try {
-          const statusResp = await fetch('/api/jobs/' + jobId);
+          const statusResp = await fetch(BASE + '/api/jobs/' + jobId);
           const latest = await statusResp.json();
           if (latest.status !== 'running') { streaming = false; break; }
         } catch(_) { streaming = false; break; }
@@ -499,7 +501,7 @@
     // Stream ended or job is done — load the final log from disk
     if (currentJobId !== jobId) return;
     try {
-      const resp = await fetch('/api/jobs/' + jobId + '/log');
+      const resp = await fetch(BASE + '/api/jobs/' + jobId + '/log');
       const text = await resp.text();
       consoleEl.innerHTML = '';
       printHeader(job);
@@ -535,7 +537,7 @@
     const btn = document.getElementById('detail-stop');
     btn.textContent = 'Stopping...';
     btn.disabled = true;
-    await fetch('/api/jobs/' + currentJobId + '/stop', { method: 'POST' });
+    await fetch(BASE + '/api/jobs/' + currentJobId + '/stop', { method: 'POST' });
     btn.textContent = 'Stop';
     btn.disabled = false;
     btn.style.display = 'none';
@@ -543,7 +545,7 @@
 
   // ── Remove job ──
   async function removeJob(jobId, cardEl) {
-    const resp = await fetch('/api/jobs/' + jobId, { method: 'DELETE' });
+    const resp = await fetch(BASE + '/api/jobs/' + jobId, { method: 'DELETE' });
     if (!resp.ok) return;
     if (cardEl) {
       cardEl.classList.add('removing');

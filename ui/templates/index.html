@@ -219,6 +219,7 @@
   <nav class="nav-links">
     <a href="/" class="nav-link active">New Job</a>
     <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/reviews" class="nav-link">Reviews</a>
     <a href="/accounts" class="nav-link">Accounts</a>
     <a href="/context" class="nav-link">Context</a>
     <a href="/chat" class="nav-link">Chat</a>
@@ -415,14 +416,15 @@
 </div>
 
 <script>
+  const BASE = window.location.origin;
   // ── All projects data from server ──
   const allProjects = {};
 
   // Load saved config, models, and accounts in parallel then apply saved defaults
   Promise.all([
-    fetch('/api/run-config').then(r => r.json()).catch(() => ({})),
-    fetch('/api/models').then(r => r.json()).catch(() => []),
-    fetch('/api/accounts').then(r => r.json()).catch(() => []),
+    fetch(BASE + '/api/run-config').then(r => r.json()).catch(() => ({})),
+    fetch(BASE + '/api/models').then(r => r.json()).catch(() => []),
+    fetch(BASE + '/api/accounts').then(r => r.json()).catch(() => []),
   ]).then(([cfg, models, accounts]) => {
     const fallback = 'deepseek-coder:6.7b';
 
@@ -432,17 +434,20 @@
     const savedModel       = cfg.model        || '';
     const savedSeniorModel = cfg.senior_model || '';
 
-    if (models.length === 0) {
+    // Normalize: API returns [{name, supports_tools}] or legacy string[]
+    const modelNames = models.map(m => typeof m === 'string' ? m : m.name);
+
+    if (modelNames.length === 0) {
       sel.innerHTML = `<option value="${fallback}">${fallback}</option>`;
     } else {
-      sel.innerHTML = models.map(m =>
-        `<option value="${m}"${m === savedModel || (!savedModel && models.indexOf(m) === 0) ? ' selected' : ''}>${m}</option>`
+      sel.innerHTML = modelNames.map(m =>
+        `<option value="${m}"${m === savedModel || (!savedModel && modelNames.indexOf(m) === 0) ? ' selected' : ''}>${m}</option>`
       ).join('');
       if (!sel.value) sel.options[0].selected = true;
     }
 
     seniorSel.innerHTML = '<option value="">None — use Claude only</option>' +
-      models.map(m =>
+      modelNames.map(m =>
         `<option value="${m}"${m === savedSeniorModel ? ' selected' : ''}>${m}</option>`
       ).join('');
 
@@ -474,7 +479,7 @@
     // ── Projects ──
     return Promise.all(
       accounts.map(a =>
-        fetch(`/api/projects/${a.name}`).then(r => r.json()).then(projects => {
+        fetch(`${BASE}/api/projects/${a.name}`).then(r => r.json()).then(projects => {
           allProjects[a.name] = projects;
         })
       )
@@ -587,7 +592,7 @@
     runBtn.textContent = 'Starting...';
 
     try {
-      const resp = await fetch('/run', { method: 'POST', body: new FormData(form) });
+      const resp = await fetch(BASE + '/run', { method: 'POST', body: new FormData(form) });
       const data = await resp.json();
       if (data.ok && data.job_id) {
         window.location.href = '/jobs#' + data.job_id;
@@ -724,12 +729,12 @@
     const outputEl = document.getElementById('create-output');
     const btn = document.getElementById('create-btn');
 
-    await runStream('/create', fd, outputEl, btn, el => {
+    await runStream(BASE + '/create', fd, outputEl, btn, el => {
       const lastLine = el.lastElementChild?.textContent || '';
       const success = lastLine.includes('✓ Done');
       btn.textContent = success ? '✓ Created' : 'Create & Init GitHub Repo';
       btn.disabled = success;
-      fetch('/api/projects/' + document.getElementById('create-account').value)
+      fetch(BASE + '/api/projects/' + document.getElementById('create-account').value)
         .then(r => r.json()).then(projects => {
           allProjects[document.getElementById('create-account').value] = projects;
           accountSelect.dispatchEvent(new Event('change'));
@@ -743,7 +748,7 @@
 
   function loadRepos(account) {
     cloneRepoWrap.innerHTML = '<div class="repo-loading">Loading repos...</div>';
-    fetch(`/api/repos/${encodeURIComponent(account)}`).then(r => r.json()).then(data => {
+    fetch(`${BASE}/api/repos/${encodeURIComponent(account)}`).then(r => r.json()).then(data => {
       const repos = Array.isArray(data) ? data : [];
       const err = data && data.error;
       if (err) {
@@ -802,12 +807,12 @@
     const outputEl = document.getElementById('clone-output');
     const btn = document.getElementById('clone-btn');
 
-    await runStream('/clone', fd, outputEl, btn, el => {
+    await runStream(BASE + '/clone', fd, outputEl, btn, el => {
       const lastLine = el.lastElementChild?.textContent || '';
       const success = lastLine.includes('✓ Cloned') || lastLine.includes('✓ Using existing');
       btn.textContent = success ? '✓ Cloned' : 'Clone';
       btn.disabled = success;
-      fetch('/api/projects/' + cloneAccount.value)
+      fetch(BASE + '/api/projects/' + cloneAccount.value)
         .then(r => r.json()).then(projects => {
           allProjects[cloneAccount.value] = projects;
           accountSelect.dispatchEvent(new Event('change'));

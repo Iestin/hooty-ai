@@ -544,6 +544,7 @@
   <nav class="nav-links">
     <a class="nav-link" href="/">New Job</a>
     <a class="nav-link" href="/jobs">Jobs</a>
+    <a class="nav-link" href="/reviews">Reviews</a>
     <a class="nav-link" href="/accounts">Accounts</a>
     <a class="nav-link" href="/context">Context</a>
     <a class="nav-link active" href="/chat">Chat</a>
@@ -629,6 +630,7 @@
 </div><!-- /workspace -->
 
 <script>
+const BASE = window.location.origin;
 // ── State ────────────────────────────────────────────────────────────────────
 let currentConvId = null;   // null = new chat
 let isStreaming   = false;
@@ -691,7 +693,7 @@ async function init() {
 // ── Accounts / Models ────────────────────────────────────────────────────────
 async function loadAccounts() {
   try {
-    const resp = await fetch('/api/accounts');
+    const resp = await fetch(BASE + '/api/accounts');
     accounts = await resp.json();
     const sel = document.getElementById('newAccount');
     sel.innerHTML = accounts.map(a =>
@@ -705,7 +707,7 @@ async function onAccountChange() {
   const account = document.getElementById('newAccount').value;
   if (!account) return;
   try {
-    const resp = await fetch(`/api/projects/${account}`);
+    const resp = await fetch(`${BASE}/api/projects/${account}`);
     const projects = await resp.json();
     const sel = document.getElementById('newProject');
     sel.innerHTML = '<option value="">(no project)</option>' +
@@ -715,7 +717,7 @@ async function onAccountChange() {
 
 async function loadModels() {
   try {
-    const resp = await fetch('/api/models');
+    const resp = await fetch(BASE + '/api/models');
     const raw = await resp.json();
     // Normalize: API now returns [{name, supports_tools}] or legacy string[]
     allModels = raw.map(m => typeof m === 'string' ? {name: m, supports_tools: false} : m);
@@ -731,7 +733,7 @@ async function loadModels() {
 // ── Conversation list ─────────────────────────────────────────────────────────
 async function loadConversationList() {
   try {
-    const resp = await fetch('/api/conversations');
+    const resp = await fetch(BASE + '/api/conversations');
     const convs = await resp.json();
     renderConvList(convs);
   } catch(e) {}
@@ -788,7 +790,7 @@ async function openConversation(convId) {
   if (item) item.classList.add('active');
 
   try {
-    const resp = await fetch(`/api/conversations/${convId}`);
+    const resp = await fetch(`${BASE}/api/conversations/${convId}`);
     const conv  = await resp.json();
     renderConversation(conv);
   } catch(e) {
@@ -845,7 +847,7 @@ async function finishRenaming(newTitle) {
   newTitle = newTitle.trim();
   if (!newTitle || !currentConvId) return;
   renderConvHeaderTitle(newTitle);
-  await fetch(`/api/conversations/${currentConvId}/title`, {
+  await fetch(`${BASE}/api/conversations/${currentConvId}/title`, {
     method: 'PATCH',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({title: newTitle}),
@@ -881,7 +883,7 @@ async function handleSend() {
     const model      = document.getElementById('newModel').value;
 
     try {
-      const resp = await fetch('/api/conversations', {
+      const resp = await fetch(BASE + '/api/conversations', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({title: 'New Chat', model, account, project: projectName}),
@@ -924,7 +926,7 @@ async function handleSend() {
   let buffer = '';
   let fullContent = '';
   try {
-    const resp = await fetch(`/api/conversations/${currentConvId}/message`, {
+    const resp = await fetch(`${BASE}/api/conversations/${currentConvId}/message`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({content}),
@@ -994,10 +996,10 @@ async function handleSend() {
           bubbleEl.innerHTML = renderMarkdown(fullContent);
           await loadConversationList();
           // Update header title (auto-titled server-side)
-          const convResp = await fetch(`/api/conversations/${currentConvId}`);
+          const convResp = await fetch(`${BASE}/api/conversations/${currentConvId}`);
           const conv = await convResp.json();
           renderConvHeaderTitle(conv.title);
-          renderConvList(await (await fetch('/api/conversations')).json());
+          renderConvList(await (await fetch(BASE + '/api/conversations')).json());
         }
       }
     }
@@ -1012,7 +1014,7 @@ async function handleSend() {
 // ── Delete conversation ───────────────────────────────────────────────────────
 async function deleteConversation(e, convId) {
   e.stopPropagation();
-  await fetch(`/api/conversations/${convId}`, {method: 'DELETE'});
+  await fetch(`${BASE}/api/conversations/${convId}`, {method: 'DELETE'});
   if (currentConvId === convId) startNewChat();
   await loadConversationList();
 }

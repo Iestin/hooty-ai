@@ -148,6 +148,7 @@
   <nav class="nav-links">
     <a href="/" class="nav-link">New Job</a>
     <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/reviews" class="nav-link">Reviews</a>
     <a href="/accounts" class="nav-link">Accounts</a>
     <a href="/context" class="nav-link active">Context</a>
     <a href="/chat" class="nav-link">Chat</a>
@@ -201,10 +202,11 @@
 </div>
 
 <script>
+  const BASE = window.location.origin;
   let defaults = {};
 
   async function load() {
-    const resp = await fetch('/api/context');
+    const resp = await fetch(BASE + '/api/context');
     const data = await resp.json();
     document.getElementById('agent-quality').value = data.agent_quality_requirements;
     document.getElementById('review-instructions').value = data.review_instructions;
@@ -221,7 +223,7 @@
     const btn = document.getElementById('save-btn');
     btn.disabled = true;
     try {
-      const resp = await fetch('/api/context', {
+      const resp = await fetch(BASE + '/api/context', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -240,7 +242,7 @@
 
   document.getElementById('reset-agent').addEventListener('click', async () => {
     if (!confirm('Reset agent quality requirements to default?')) return;
-    const resp = await fetch('/api/context/reset', { method: 'POST' });
+    const resp = await fetch(BASE + '/api/context/reset', { method: 'POST' });
     const data = await resp.json();
     document.getElementById('agent-quality').value = data.agent_quality_requirements;
     showStatus('Reset to default.', 'ok');
@@ -248,7 +250,7 @@
 
   document.getElementById('reset-review').addEventListener('click', async () => {
     if (!confirm('Reset review instructions to default?')) return;
-    const resp = await fetch('/api/context/reset', { method: 'POST' });
+    const resp = await fetch(BASE + '/api/context/reset', { method: 'POST' });
     const data = await resp.json();
     document.getElementById('review-instructions').value = data.review_instructions;
     showStatus('Reset to default.', 'ok');

@@ -99,6 +99,10 @@
   .modal-err { font-family: var(--mono); font-size: 12px; color: var(--danger); display: none; }
   .modal-err.visible { display: block; }
 
+  .auth-block.collapsed .auth-block-body { display: none; }
+  .auth-block.collapsed .auth-chevron { display: inline-block; }
+  .auth-block:not(.collapsed) .auth-chevron { display: inline-block; transform: rotate(90deg); }
+
   .empty { color: var(--text-dim); font-family: var(--mono); font-size: 13px; text-align: center; padding: 40px; }
 
   ::-webkit-scrollbar { width: 6px; }
@@ -114,6 +118,7 @@
   <nav class="nav-links">
     <a href="/" class="nav-link">New Job</a>
     <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/reviews" class="nav-link">Reviews</a>
     <a href="/accounts" class="nav-link active">Accounts</a>
     <a href="/context" class="nav-link">Context</a>
     <a href="/chat" class="nav-link">Chat</a>
@@ -155,6 +160,8 @@
 </div>
 
 <script>
+  const BASE = window.location.origin;
+
   function statusDot(ok) {
     return `<span class="dot ${ok ? 'dot-ok' : 'dot-err'}"></span>`;
   }
@@ -162,15 +169,6 @@
   function authInstructions(account) {
     const home = '~';
     const claudeCmd = `CLAUDE_CONFIG_DIR=${home}/.claude-${account.name} claude`;
-    const dockerRun = `docker run -it --rm \\
-  -v ${home}/.claude-${account.name}:/root/.claude \\
-  -v ${home}/.config/gh-${account.name}:/root/.config/gh \\
-  claude-base bash`;
-    const platformCmds = {
-      github:    'gh auth login',
-      gitlab:    'glab auth login',
-      bitbucket: `echo 'https://USER:APP_PASSWORD@bitbucket.org' \\\n  > /root/.config/gh/.git-credentials`,
-    }[account.platform] || 'gh auth login';
 
     let html = '';
 
@@ -183,43 +181,45 @@
         </div>`;
     }
 
-    if (!account.sc_ok) {
-      const platformLabel = account.platform.charAt(0).toUpperCase() + account.platform.slice(1);
-      let formFields = '';
-      let scopeNote  = '';
-      if (account.platform === 'github') {
-        scopeNote  = 'Requires <code>repo</code> scope.';
-        formFields = `
-          <div class="sc-token-row">
-            <input type="password" class="sc-token" placeholder="GitHub personal access token" autocomplete="off">
-            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
-          </div>`;
-      } else if (account.platform === 'gitlab') {
-        scopeNote  = 'Requires <code>read_api</code> + <code>write_repository</code> scopes.';
-        formFields = `
-          <div class="sc-token-row">
-            <input type="password" class="sc-token" placeholder="GitLab personal access token" autocomplete="off">
-            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
-          </div>`;
-      } else {
-        scopeNote  = 'Use a Bitbucket App Password with <code>Repositories: Read/Write</code>.';
-        formFields = `
-          <div class="sc-token-row">
-            <input type="text" class="sc-username" placeholder="Bitbucket username" autocomplete="off">
-            <input type="password" class="sc-token" placeholder="App password" autocomplete="off">
-            <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">Connect</button>
-          </div>`;
-      }
-      html += `
-        <div class="auth-block" style="margin-top:12px">
-          <h4>Connect ${platformLabel}</h4>
+    const platformLabel = account.platform.charAt(0).toUpperCase() + account.platform.slice(1);
+    const heading = account.sc_ok ? `Update ${platformLabel} Token` : `Connect ${platformLabel}`;
+    const collapsed = account.sc_ok ? ' collapsed' : '';
+    let formFields = '';
+    let scopeNote  = '';
+    if (account.platform === 'github') {
+      scopeNote  = 'Requires <code>repo</code> scope.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="password" class="sc-token" placeholder="GitHub personal access token" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    } else if (account.platform === 'gitlab') {
+      scopeNote  = 'Requires <code>read_api</code> + <code>write_repository</code> scopes.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="password" class="sc-token" placeholder="GitLab personal access token" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    } else {
+      scopeNote  = 'Use a Bitbucket App Password with <code>Repositories: Read/Write</code>.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="text" class="sc-username" placeholder="Bitbucket username" autocomplete="off">
+          <input type="password" class="sc-token" placeholder="App password" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    }
+    html += `
+      <div class="auth-block${collapsed}" style="margin-top:12px">
+        <h4 class="auth-block-toggle" style="cursor:pointer">${heading} <span class="auth-chevron" style="font-size:9px;color:var(--text-dim)">▶</span></h4>
+        <div class="auth-block-body">
           <div class="auth-step">${scopeNote}</div>
           <div class="sc-token-form">
             ${formFields}
             <div class="sc-msg"></div>
           </div>
-        </div>`;
-    }
+        </div>
+      </div>`;
 
     return html;
   }
@@ -232,9 +232,8 @@
     }
 
     list.innerHTML = accounts.map(a => {
-      const allOk = a.claude_ok && a.sc_ok;
       const instructions = authInstructions(a);
-      const needsAuth = instructions.trim() !== '';
+      const needsAuth = !a.claude_ok || !a.sc_ok;
 
       return `
         <div class="account-card" data-name="${a.name}">
@@ -260,7 +259,7 @@
               <span class="info-label">Projects</span>
               <span class="info-val">${a.project_count}</span>
             </div>
-            ${needsAuth ? `<div style="margin-top:4px"><div style="font-family:var(--mono);font-size:11px;color:var(--warn);margin-bottom:10px">⚠ Setup required</div>${instructions}</div>` : '<div style="font-family:var(--mono);font-size:12px;color:var(--ok)">✓ All good — this account is ready to use.</div>'}
+            ${instructions}
           </div>
         </div>`;
     }).join('');
@@ -271,12 +270,18 @@
   }
 
   async function loadAccounts() {
-    const resp = await fetch('/api/accounts/details');
+    const resp = await fetch(BASE + '/api/accounts/details');
     const accounts = await resp.json();
     renderAccounts(accounts);
   }
 
   // Modal
+  document.getElementById('accounts-list').addEventListener('click', e => {
+    const tog = e.target.closest('.auth-block-toggle');
+    if (!tog) return;
+    tog.closest('.auth-block').classList.toggle('collapsed');
+  });
+
   document.getElementById('open-add').addEventListener('click', () => {
     document.getElementById('modal').classList.add('open');
     document.getElementById('new-name').focus();
@@ -299,7 +304,7 @@
     btn.textContent = 'Creating...';
 
     try {
-      const resp = await fetch('/api/accounts/create', {
+      const resp = await fetch(BASE + '/api/accounts/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, platform }),
@@ -356,7 +361,7 @@
     btn.textContent = 'Connecting…';
 
     try {
-      const resp = await fetch(`/api/accounts/${account}/auth/sc`, {
+      const resp = await fetch(`${BASE}/api/accounts/${account}/auth/sc`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, username, platform }),
