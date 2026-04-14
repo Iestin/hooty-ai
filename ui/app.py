@@ -13,6 +13,8 @@ import shutil
 import time
 import glob
 import secrets
+import queue
+import threading
 import urllib.request
 import base64
 from datetime import datetime
@@ -28,6 +30,7 @@ PROJECTS_BASE     = os.path.expanduser("~/projects")
 RUNS_DIR          = os.path.expanduser("~/code-conductor/runs")
 CONTEXT_FILE      = os.path.expanduser("~/code-conductor/prompt_context.json")
 CONVERSATIONS_DIR = os.path.expanduser("~/code-conductor/conversations")
+REVIEWS_DIR       = os.path.expanduser("~/code-conductor/reviews")
 
 DEFAULT_AGENT_QUALITY_REQUIREMENTS = """\
 1. CORRECTNESS — The code must work completely. No placeholders, no TODO stubs,
@@ -79,6 +82,8 @@ _CLAUDE = _find("claude",
                 "/opt/homebrew/bin/claude",
                 os.path.expanduser("~/.npm-global/bin/claude"),
                 os.path.expanduser("~/.local/bin/claude"))
+_GH     = _find("gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh")
+_GLAB   = _find("glab", "/opt/homebrew/bin/glab", "/usr/local/bin/glab", "/usr/bin/glab")
 
 MODELS = [
     "deepseek-coder:6.7b",
@@ -290,6 +295,56 @@ def get_all_jobs():
     return jobs
 
 _HEARTBEAT = "\x00HEARTBEAT"  # sentinel yielded when idle; converted to SSE comment
+_CLAUDE_HEARTBEAT_SECS = 15  # send SSE keep-alive comment every N seconds of silence
+
+
+def _stream_claude_sse(proc, token_sink=None, emit_done=True):
+    """Yield SSE data events from a Claude subprocess, with heartbeats to keep
+    the connection alive during long silent periods (e.g. tool use in --print mode).
+
+    Args:
+        proc: A subprocess.Popen with stdout=PIPE.
+        token_sink: Optional list to append raw token strings to.
+        emit_done: If True, yield the final ``{"done": true}`` SSE event.
+
+    Yields SSE-formatted strings: ``data: {...}\\n\\n`` for tokens,
+    ``": keep-alive\\n\\n"`` as heartbeats.
+    """
+    q = queue.Queue()
+    _SENTINEL = object()
+
+    def _reader():
+        try:
+            for line in proc.stdout:
+                q.put(line)
+        finally:
+            q.put(_SENTINEL)
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+
+    while True:
+        try:
+            line = q.get(timeout=_CLAUDE_HEARTBEAT_SECS)
+        except queue.Empty:
+            yield ": keep-alive\n\n"
+            continue
+        if line is _SENTINEL:
+            break
+        if token_sink is not None:
+            token_sink.append(line)
+        yield f"data: {json.dumps({'token': line})}\n\n"
+
+    proc.wait()
+    if proc.returncode != 0:
+        err = (proc.stderr.read() if proc.stderr else "")[:300]
+        err_token = f"[Claude error: {err}]"
+        if token_sink is not None:
+            token_sink.append(err_token)
+        yield f"data: {json.dumps({'token': err_token})}\n\n"
+    if emit_done:
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
 
 def stream_log(log_path, job_id):
     """Tail a log file, yielding lines. Stops on sentinel or tmux session ending.
@@ -1277,15 +1332,8 @@ def api_conversation_message(conv_id):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1, env=env, cwd=cwd,
             )
-            for line in proc.stdout:
-                assistant_tokens.append(line)
-                yield f"data: {json.dumps({'token': line})}\n\n"
-            proc.wait()
-            if proc.returncode != 0:
-                err = proc.stderr.read()[:300]
-                err_token = f"\n[Claude error: {err}]"
-                assistant_tokens.append(err_token)
-                yield f"data: {json.dumps({'token': err_token})}\n\n"
+            yield from _stream_claude_sse(proc, token_sink=assistant_tokens,
+                                          emit_done=False)
 
         elif _is_tool_capable(model):
             # ── Ollama with tool calling ─────────────────────────────────
@@ -1351,6 +1399,385 @@ def api_conversation_message(conv_id):
     return Response(stream_with_context(generate()),
                     mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ─── PR Review routes ────────────────────────────────────────────────────────
+
+@app.route("/reviews")
+def reviews_page():
+    return render_template("reviews.html")
+
+
+def _run_gh(account: str, project_dir: str, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
+    """Run the gh CLI with account-scoped credentials."""
+    env = _build_chat_env(account)
+    return subprocess.run(
+        [_GH] + args,
+        capture_output=True, text=True, timeout=timeout,
+        cwd=project_dir, env=env,
+    )
+
+
+@app.route("/api/prs/<account>/<project>")
+def api_prs_list(account: str, project: str):
+    """List open PRs for a project."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+    platform = detect_platform(account)
+    try:
+        if platform == "github":
+            result = _run_gh(account, project_dir, [
+                "pr", "list", "--state", "open", "--json",
+                "number,title,author,createdAt,headRefName,additions,deletions,changedFiles",
+                "--limit", "50",
+            ])
+        elif platform == "gitlab":
+            env = _build_chat_env(account)
+            result = subprocess.run(
+                [_GLAB, "mr", "list", "--state", "opened", "-F", "json"],
+                capture_output=True, text=True, timeout=30,
+                cwd=project_dir, env=env,
+            )
+        else:
+            return jsonify({"error": "PR listing not supported for Bitbucket"}), 400
+        if result.returncode != 0:
+            return jsonify({"error": result.stderr.strip() or f"exit code {result.returncode}"}), 500
+        return jsonify(json.loads(result.stdout))
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "Timed out fetching PRs"}), 504
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>")
+def api_pr_detail(account: str, project: str, number: int):
+    """Get PR details and diff."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+    try:
+        detail_result = _run_gh(account, project_dir, [
+            "pr", "view", str(number), "--json",
+            "number,title,body,author,state,createdAt,headRefName,baseRefName,"
+            "additions,deletions,changedFiles,reviewDecision,comments",
+        ])
+        if detail_result.returncode != 0:
+            return jsonify({"error": detail_result.stderr.strip()}), 500
+        detail = json.loads(detail_result.stdout)
+
+        diff_result = _run_gh(account, project_dir, [
+            "pr", "diff", str(number),
+        ], timeout=60)
+        detail["diff"] = diff_result.stdout if diff_result.returncode == 0 else ""
+
+        return jsonify(detail)
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "Timed out fetching PR"}), 504
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/review", methods=["POST"])
+def api_pr_review(account: str, project: str, number: int):
+    """Run Claude to review a PR. Streams the review via SSE."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+
+    body = request.get_json(force=True)
+    pr_title = body.get("title", "")
+    pr_body  = body.get("body", "")
+    pr_diff  = body.get("diff", "")
+    custom_instructions = body.get("instructions", "").strip()
+
+    # Read project CLAUDE.md for context
+    project_context = ""
+    claude_md = os.path.join(project_dir, "CLAUDE.md")
+    if os.path.exists(claude_md):
+        try:
+            project_context = open(claude_md).read()[:3000]
+        except IOError:
+            pass
+
+    prompt_parts = [
+        "You are a senior software engineer providing a second-layer review of a pull request.",
+        "The code has already been written and reviewed once. Your job is to catch real problems",
+        "that could break the application, compromise security, or cause data loss.",
+        "",
+        "Focus ONLY on:",
+        "- Bugs, logic errors, and incorrect behavior",
+        "- Security vulnerabilities (injection, auth issues, exposed secrets)",
+        "- Data integrity problems (missing constraints, race conditions)",
+        "- Runtime errors (missing imports, wrong types, null references)",
+        "- Deployment blockers (misconfiguration, missing migrations)",
+        "",
+        "Do NOT comment on:",
+        "- Code style, naming, or formatting preferences",
+        "- Missing features or nice-to-haves that aren't in the PR's scope",
+        "- Unused imports, missing trailing newlines, or other lint-level issues",
+        "- How you would have written it differently",
+        "- Test coverage unless there is a specific untested bug",
+        "",
+        "Be concise. Reference file names and line numbers from the diff.",
+        "If the code has no real problems, say so briefly — don't invent issues.",
+    ]
+
+    if project_context:
+        prompt_parts += ["", "## Project Context (CLAUDE.md)", project_context]
+
+    if custom_instructions:
+        prompt_parts += ["", "## Additional Review Instructions", custom_instructions]
+
+    prompt_parts += [
+        "",
+        f"## PR #{number}: {pr_title}",
+    ]
+    if pr_body:
+        prompt_parts += ["", "### Description", pr_body]
+    prompt_parts += ["", "### Diff", pr_diff[:100000]]
+
+    prompt = "\n".join(prompt_parts)
+
+    def generate():
+        env = _build_chat_env(account)
+        cwd = project_dir if os.path.isdir(project_dir) else os.path.expanduser("~")
+        proc = subprocess.Popen(
+            [_CLAUDE, "--dangerously-skip-permissions", "--print", "-p", prompt],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, bufsize=1, env=env, cwd=cwd,
+        )
+        yield from _stream_claude_sse(proc)
+
+    return Response(stream_with_context(generate()),
+                    mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/submit", methods=["POST"])
+def api_pr_submit_review(account: str, project: str, number: int):
+    """Post a review comment to a PR."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+
+    body = request.get_json(force=True)
+    comment  = (body.get("comment") or "").strip()
+    event    = body.get("event", "COMMENT")  # COMMENT, APPROVE, REQUEST_CHANGES
+
+    if not comment:
+        return jsonify({"error": "Comment is required"}), 400
+
+    platform = detect_platform(account)
+    try:
+        if platform == "github":
+            if event == "COMMENT":
+                # Plain comment — always works, even on own PRs
+                result = _run_gh(account, project_dir, [
+                    "pr", "comment", str(number), "--body", comment,
+                ], timeout=30)
+            else:
+                flag = {"APPROVE": "--approve", "REQUEST_CHANGES": "--request-changes"}[event]
+                result = _run_gh(account, project_dir, [
+                    "pr", "review", str(number), flag, "--body", comment,
+                ], timeout=30)
+                # Fall back to plain comment if review fails (e.g. own PR)
+                if result.returncode != 0 and "own pull request" in result.stderr:
+                    result = _run_gh(account, project_dir, [
+                        "pr", "comment", str(number), "--body", comment,
+                    ], timeout=30)
+        elif platform == "gitlab":
+            env = _build_chat_env(account)
+            result = subprocess.run(
+                [_GLAB, "mr", "note", str(number), "-m", comment],
+                capture_output=True, text=True, timeout=30,
+                cwd=project_dir, env=env,
+            )
+        else:
+            return jsonify({"error": "Review submission not supported for Bitbucket"}), 400
+
+        if result.returncode != 0:
+            return jsonify({"error": result.stderr.strip() or f"exit code {result.returncode}"}), 500
+        return jsonify({"ok": True})
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "Timed out submitting review"}), 504
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/merge", methods=["POST"])
+def api_pr_merge(account: str, project: str, number: int):
+    """Approve and merge a PR."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+
+    body = request.get_json(force=True)
+    comment     = (body.get("comment") or "").strip()
+    method      = body.get("method", "merge")  # merge, squash, rebase
+    delete_branch = body.get("delete_branch", True)
+
+    platform = detect_platform(account)
+    try:
+        if platform == "github":
+            # Try to approve; if it fails (e.g. own PR), leave a comment instead
+            if comment:
+                approve_result = _run_gh(account, project_dir, [
+                    "pr", "review", str(number), "--approve", "--body", comment,
+                ], timeout=30)
+                if approve_result.returncode != 0:
+                    # Can't approve own PR — fall back to a plain comment
+                    _run_gh(account, project_dir, [
+                        "pr", "comment", str(number), "--body", comment,
+                    ], timeout=30)
+            else:
+                # Try a no-body approve; ignore failure (own-PR case)
+                _run_gh(account, project_dir, [
+                    "pr", "review", str(number), "--approve",
+                ], timeout=30)
+
+            # Merge
+            merge_args = ["pr", "merge", str(number), f"--{method}"]
+            if delete_branch:
+                merge_args.append("--delete-branch")
+            merge_result = _run_gh(account, project_dir, merge_args, timeout=60)
+            if merge_result.returncode != 0:
+                return jsonify({"error": merge_result.stderr.strip() or f"exit code {merge_result.returncode}"}), 500
+
+        elif platform == "gitlab":
+            env = _build_chat_env(account)
+            if comment:
+                subprocess.run(
+                    [_GLAB, "mr", "note", str(number), "-m", comment],
+                    capture_output=True, text=True, timeout=30,
+                    cwd=project_dir, env=env,
+                )
+            merge_args = [_GLAB, "mr", "merge", str(number), "-y"]
+            if method == "squash":
+                merge_args.append("--squash")
+            if delete_branch:
+                merge_args.append("--remove-source-branch")
+            merge_result = subprocess.run(
+                merge_args, capture_output=True, text=True, timeout=60,
+                cwd=project_dir, env=env,
+            )
+            if merge_result.returncode != 0:
+                return jsonify({"error": merge_result.stderr.strip() or f"exit code {merge_result.returncode}"}), 500
+        else:
+            return jsonify({"error": "Merge not supported for Bitbucket"}), 400
+
+        return jsonify({"ok": True})
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "Timed out merging PR"}), 504
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/fix", methods=["POST"])
+def api_pr_fix(account: str, project: str, number: int):
+    """Have Claude address review comments on a PR branch. Streams output via SSE."""
+    project_dir = os.path.join(PROJECTS_BASE, account, project)
+    if not os.path.isdir(project_dir):
+        return jsonify({"error": "Project not found"}), 404
+
+    body = request.get_json(force=True)
+    comments     = body.get("comments", [])       # [{file, comment}]
+    review_text  = (body.get("review_text") or "").strip()  # free-form review
+    pr_title     = body.get("title", "")
+
+    if not comments and not review_text:
+        return jsonify({"error": "No feedback to address"}), 400
+
+    # Read project CLAUDE.md for context
+    project_context = ""
+    claude_md = os.path.join(project_dir, "CLAUDE.md")
+    if os.path.exists(claude_md):
+        try:
+            project_context = open(claude_md).read()[:3000]
+        except IOError:
+            pass
+
+    prompt_parts = [
+        "You are a senior software engineer. A reviewer has left feedback on a pull request.",
+        "Your job is to address ALL feedback by making the necessary code changes.",
+        "",
+        f"## PR: {pr_title}",
+    ]
+    if review_text:
+        prompt_parts += ["", "## Review Feedback", review_text]
+    if comments:
+        comment_lines = []
+        for c in comments:
+            comment_lines.append(f"**{c.get('file', 'general')}**: {c.get('comment', '')}")
+        prompt_parts += ["", "## File-specific Comments", *comment_lines]
+    if project_context:
+        prompt_parts += ["", "## Project Context (CLAUDE.md)", project_context]
+    prompt_parts += [
+        "",
+        "Address each piece of feedback by editing the relevant files. Then commit and push your changes.",
+        'Use a commit message starting with "fix: address review comments".',
+    ]
+
+    prompt = "\n".join(prompt_parts)
+
+    def generate():
+        env = _build_chat_env(account)
+        # Checkout the PR branch first
+        try:
+            checkout_result = _run_gh(account, project_dir, [
+                "pr", "checkout", str(number),
+            ], timeout=60)
+        except subprocess.TimeoutExpired:
+            yield f"data: {json.dumps({'token': '[Failed to checkout PR branch: timed out]'})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
+            return
+        if checkout_result.returncode != 0:
+            err = checkout_result.stderr.strip()
+            yield f"data: {json.dumps({'token': f'[Failed to checkout PR branch: {err}]'})}\n\n"
+            yield f"data: {json.dumps({'done': True})}\n\n"
+            return
+
+        msg = "Checked out PR branch. Running Claude...\n\n"
+        yield f"data: {json.dumps({'token': msg})}\n\n"
+
+        proc = subprocess.Popen(
+            [_CLAUDE, "--dangerously-skip-permissions", "--print", "-p", prompt],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, bufsize=1, env=env, cwd=project_dir,
+        )
+        yield from _stream_claude_sse(proc)
+
+    return Response(stream_with_context(generate()),
+                    mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _review_path(account: str, project: str, number: int) -> str:
+    return os.path.join(REVIEWS_DIR, account, project, f"{number}.json")
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/review-data")
+def api_pr_review_data_get(account: str, project: str, number: int):
+    """Return saved review data for a PR, if any."""
+    path = _review_path(account, project, number)
+    if not os.path.exists(path):
+        return jsonify(None)
+    try:
+        with open(path) as f:
+            return jsonify(json.load(f))
+    except (json.JSONDecodeError, IOError):
+        return jsonify(None)
+
+
+@app.route("/api/prs/<account>/<project>/<int:number>/review-data", methods=["PUT"])
+def api_pr_review_data_put(account: str, project: str, number: int):
+    """Save review data for a PR."""
+    body = request.get_json(force=True)
+    path = _review_path(account, project, number)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(body, f, indent=2)
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":

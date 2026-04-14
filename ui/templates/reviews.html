@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Code Conductor — Reviews</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0d0d0d; --panel: #141414; --border: #2a2a2a;
+    --accent: #00ff9d; --accent-dim: #00ff9d22;
+    --text: #e8e8e8; --text-dim: #666; --text-mid: #999;
+    --danger: #ff4d4d; --warn: #ffb347; --ok: #00ff9d;
+    --mono: 'IBM Plex Mono', monospace; --sans: 'IBM Plex Sans', sans-serif;
+    --add-bg: #00ff9d10; --add-border: #00ff9d33;
+    --del-bg: #ff4d4d10; --del-border: #ff4d4d33;
+    --hunk-bg: #58a6ff15; --hunk-text: #58a6ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; display: flex; flex-direction: column; }
+
+  header { background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 24px; height: 56px; gap: 12px; flex-shrink: 0; }
+  .logo { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.08em; }
+  .logo-dot { display: inline-block; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; margin-right: 10px; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .nav-links { display: flex; gap: 4px; margin-left: 32px; }
+  .nav-link { font-family: var(--mono); font-size: 12px; color: var(--text-dim); text-decoration: none; padding: 6px 14px; border-radius: 4px; transition: color 0.15s, background 0.15s; }
+  .nav-link:hover { color: var(--text); background: var(--border); }
+  .nav-link.active { color: var(--accent); background: var(--accent-dim); }
+
+  .content { flex: 1; display: flex; flex-direction: column; max-width: 1100px; width: 100%; margin: 0 auto; padding: 24px; gap: 16px; }
+
+  /* ── Selectors ── */
+  .selectors { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+  select, input[type="text"], textarea {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font-family: var(--mono); font-size: 13px; padding: 8px 12px; border-radius: 4px;
+    outline: none; transition: border-color 0.15s; appearance: none; min-width: 160px;
+  }
+  textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; cursor: pointer;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+  .btn {
+    background: var(--accent); color: #000; border: none; font-family: var(--mono);
+    font-size: 12px; font-weight: 600; padding: 9px 18px; border-radius: 4px;
+    cursor: pointer; transition: opacity 0.15s; white-space: nowrap;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-outline { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .btn-outline:hover { background: var(--accent-dim); }
+  .btn-warn { background: var(--warn); color: #000; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-sm { padding: 5px 12px; font-size: 11px; }
+
+  /* ── PR list ── */
+  .pr-list { display: flex; flex-direction: column; gap: 6px; }
+  .pr-item {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 14px 18px; cursor: pointer; display: flex; align-items: center; gap: 14px;
+    transition: border-color 0.15s;
+  }
+  .pr-item:hover { border-color: var(--text-dim); }
+  .pr-item.selected { border-color: var(--accent); }
+  .pr-number { font-family: var(--mono); font-size: 13px; color: var(--accent); min-width: 50px; }
+  .pr-title { flex: 1; font-size: 13px; }
+  .pr-meta { font-family: var(--mono); font-size: 11px; color: var(--text-dim); display: flex; gap: 12px; }
+  .pr-stat-add { color: var(--ok); }
+  .pr-stat-del { color: var(--danger); }
+
+  /* ── PR detail header ── */
+  .pr-detail { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .pr-detail-header { padding: 20px; border-bottom: 1px solid var(--border); }
+  .pr-detail-title { font-family: var(--mono); font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+  .pr-detail-info { font-family: var(--mono); font-size: 11px; color: var(--text-dim); display: flex; gap: 16px; flex-wrap: wrap; }
+  .pr-body { padding: 16px 20px; font-size: 13px; line-height: 1.6; border-bottom: 1px solid var(--border); color: var(--text-mid); white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
+
+  /* ── File-by-file diff ── */
+  .diff-file {
+    border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+    background: var(--panel); margin-bottom: 8px;
+  }
+  .diff-file-header {
+    font-family: var(--mono); font-size: 12px; font-weight: 500;
+    padding: 10px 16px; background: #1a1a1a; cursor: pointer; user-select: none;
+    display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border);
+  }
+  .diff-file-header:hover { background: #1e1e1e; }
+  .diff-file-chevron { font-size: 10px; color: var(--text-dim); transition: transform 0.15s; }
+  .diff-file.collapsed .diff-file-chevron { transform: rotate(-90deg); }
+  .diff-file.collapsed .diff-file-body { display: none; }
+  .diff-file-name { flex: 1; color: var(--text); }
+  .diff-file-stats { font-size: 11px; display: flex; gap: 8px; }
+  .diff-file-body { max-height: 600px; overflow-y: auto; }
+  .diff-line {
+    font-family: var(--mono); font-size: 11px; line-height: 1.5;
+    padding: 0 16px; white-space: pre-wrap; word-break: break-all;
+  }
+  .diff-line.add { background: var(--add-bg); border-left: 3px solid var(--add-border); }
+  .diff-line.del { background: var(--del-bg); border-left: 3px solid var(--del-border); }
+  .diff-line.hunk { color: var(--hunk-text); background: var(--hunk-bg); padding: 4px 16px; }
+  .diff-line.ctx { color: var(--text-dim); }
+
+  /* ── Comment button on file headers ── */
+  .comment-btn-file {
+    background: none; border: 1px solid var(--border); color: var(--text-dim);
+    font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 3px;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .comment-btn-file:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Inline comment ── */
+  .file-comment {
+    border-top: 1px solid var(--border); padding: 12px 16px;
+    background: #111; display: flex; flex-direction: column; gap: 8px;
+  }
+  .file-comment-text {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    font-family: var(--mono); font-size: 12px; padding: 8px 10px; border-radius: 4px;
+    resize: vertical; min-height: 50px; outline: none; line-height: 1.5; width: 100%;
+  }
+  .file-comment-text:focus { border-color: var(--accent); }
+  .file-comment-actions { display: flex; gap: 8px; align-items: center; }
+  .comment-badge {
+    font-family: var(--mono); font-size: 10px; background: var(--accent);
+    color: #000; padding: 1px 6px; border-radius: 8px; font-weight: 600;
+  }
+  .saved-comment {
+    background: #0d0d0d; border: 1px solid var(--border); border-radius: 4px;
+    padding: 10px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+    color: var(--text-mid); white-space: pre-wrap; position: relative;
+  }
+  .saved-comment .remove-comment {
+    position: absolute; top: 6px; right: 8px; background: none; border: none;
+    color: var(--text-dim); cursor: pointer; font-size: 12px; padding: 2px 4px;
+  }
+  .saved-comment .remove-comment:hover { color: var(--danger); }
+
+  /* ── Action bars ── */
+  .action-section { display: flex; flex-direction: column; gap: 12px; }
+  .action-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .action-bar .field { flex: 1; min-width: 200px; }
+  .action-bar input[type="text"] { width: 100%; }
+
+  /* ── Stream output ── */
+  .stream-output {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 20px; font-family: var(--mono); font-size: 12px; line-height: 1.7;
+    white-space: pre-wrap; min-height: 100px; max-height: 600px; overflow-y: auto;
+    color: var(--text); display: none;
+  }
+  .stream-output.visible { display: block; }
+
+  /* ── Merged banner ── */
+  .merged-banner {
+    background: #00ff9d18; border: 1px solid var(--accent); border-radius: 8px;
+    padding: 20px; text-align: center; font-family: var(--mono); font-size: 14px;
+    color: var(--accent); font-weight: 600; display: none;
+  }
+  .merged-banner.visible { display: block; }
+
+  .empty { color: var(--text-dim); font-family: var(--mono); font-size: 13px; text-align: center; padding: 40px; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status-msg { font-family: var(--mono); font-size: 12px; }
+  .status-msg.ok { color: var(--ok); }
+  .status-msg.err { color: var(--danger); }
+  .comment-count { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo-dot"></span>
+  <span class="logo">Code Conductor</span>
+  <nav class="nav-links">
+    <a href="/" class="nav-link">New Job</a>
+    <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/reviews" class="nav-link active">Reviews</a>
+    <a href="/accounts" class="nav-link">Accounts</a>
+    <a href="/context" class="nav-link">Context</a>
+    <a href="/chat" class="nav-link">Chat</a>
+  </nav>
+</header>
+
+<div class="content">
+  <div class="selectors">
+    <div class="field">
+      <span class="field-label">Account</span>
+      <select id="account-select"></select>
+    </div>
+    <div class="field">
+      <span class="field-label">Project</span>
+      <select id="project-select"><option value="">Select account first</option></select>
+    </div>
+    <button class="btn" id="load-prs-btn">Load PRs</button>
+  </div>
+
+  <div id="pr-list-section" style="display:none">
+    <div class="pr-list" id="pr-list"></div>
+  </div>
+
+  <!-- PR detail header -->
+  <div id="pr-detail-section" style="display:none">
+    <div class="pr-detail">
+      <div class="pr-detail-header">
+        <div class="pr-detail-title" id="pr-detail-title"></div>
+        <div class="pr-detail-info" id="pr-detail-info"></div>
+      </div>
+      <div class="pr-body" id="pr-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- Merged banner -->
+  <div class="merged-banner" id="merged-banner"></div>
+
+  <!-- File diffs with comments -->
+  <div id="files-section" style="display:none">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">
+      <span class="field-label" style="margin:0">Changed files</span>
+      <span class="comment-count" id="comment-count"></span>
+    </div>
+    <div id="files-list"></div>
+  </div>
+
+  <!-- Actions: Claude review, fix comments, merge -->
+  <div id="actions-section" class="action-section" style="display:none">
+    <!-- Claude review -->
+    <div class="action-bar" style="align-items:end">
+      <div class="field">
+        <span class="field-label">Custom instructions (optional)</span>
+        <input type="text" id="review-instructions" placeholder="e.g. Focus on security, check error handling...">
+      </div>
+      <button class="btn" id="review-btn">Review with Claude</button>
+    </div>
+    <div class="stream-output" id="review-output"></div>
+    <div class="action-bar" id="submit-bar" style="display:none">
+      <button class="btn" id="submit-btn">Post as Comment</button>
+      <button class="btn btn-danger" id="request-changes-btn">Request Changes</button>
+      <span class="status-msg" id="submit-status"></span>
+    </div>
+
+    <!-- Fix with Claude (from file comments) -->
+    <div class="action-bar" id="fix-bar" style="display:none">
+      <button class="btn btn-outline" id="fix-btn">Fix with Claude</button>
+      <span class="status-msg" id="fix-status"></span>
+    </div>
+    <div class="stream-output" id="fix-output"></div>
+
+    <!-- Merge -->
+    <div class="action-bar" style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px;align-items:end">
+      <div class="field">
+        <span class="field-label">Merge method</span>
+        <select id="merge-method">
+          <option value="squash">Squash</option>
+          <option value="merge">Merge commit</option>
+          <option value="rebase">Rebase</option>
+        </select>
+      </div>
+      <button class="btn btn-warn" id="merge-btn">Merge PR</button>
+      <span class="status-msg" id="merge-status"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const BASE = window.location.origin;
+let accounts = [];
+let currentPR = null;
+let reviewText = '';
+let fileComments = {};  // { "path/to/file": "comment text" }
+
+// ── Helpers ──
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function updateCommentCount() {
+  const n = Object.keys(fileComments).length;
+  document.getElementById('comment-count').textContent = n ? `${n} comment${n > 1 ? 's' : ''}` : '';
+  document.getElementById('fix-bar').style.display = n ? 'flex' : 'none';
+}
+
+function reviewDataURL() {
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  if (!currentPR) return null;
+  return `${BASE}/api/prs/${account}/${project}/${currentPR.number}/review-data`;
+}
+
+async function saveReviewData() {
+  const url = reviewDataURL();
+  if (!url) return;
+  try {
+    await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        review_text: reviewText,
+        file_comments: fileComments,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch(e) {}
+}
+
+async function loadReviewData() {
+  const url = reviewDataURL();
+  if (!url) return null;
+  try {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    return data;
+  } catch(e) { return null; }
+}
+
+// ── Init ──
+async function init() {
+  try {
+    const resp = await fetch(BASE + '/api/accounts');
+    accounts = await resp.json();
+    const sel = document.getElementById('account-select');
+    sel.innerHTML = accounts.map(a =>
+      `<option value="${a.name}">${a.name} (${a.platform})</option>`
+    ).join('');
+    // Default to the account/project of the last successful job
+    let defaultAccount = null, defaultProject = null;
+    try {
+      const jr = await fetch(BASE + '/api/jobs');
+      const jobs = await jr.json();
+      const last = jobs[0];
+      if (last) { defaultAccount = last.account; defaultProject = last.project; }
+    } catch(e) {}
+    if (defaultAccount) sel.value = defaultAccount;
+    if (accounts.length) await onAccountChange();
+    if (defaultProject) document.getElementById('project-select').value = defaultProject;
+  } catch(e) {}
+}
+
+async function onAccountChange() {
+  const account = document.getElementById('account-select').value;
+  if (!account) return;
+  try {
+    const resp = await fetch(`${BASE}/api/projects/${account}`);
+    const projects = await resp.json();
+    const sel = document.getElementById('project-select');
+    sel.innerHTML = projects.length
+      ? projects.map(p => `<option value="${p}">${p}</option>`).join('')
+      : '<option value="">No projects</option>';
+  } catch(e) {}
+}
+
+document.getElementById('account-select').addEventListener('change', onAccountChange);
+
+// ── Load PRs ──
+document.getElementById('load-prs-btn').addEventListener('click', async () => {
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  if (!account || !project) return;
+
+  const btn = document.getElementById('load-prs-btn');
+  btn.disabled = true;
+  btn.textContent = 'Loading...';
+  hideAll();
+
+  try {
+    const resp = await fetch(`${BASE}/api/prs/${account}/${project}`);
+    const data = await resp.json();
+    const list = document.getElementById('pr-list');
+    if (data.error) {
+      list.innerHTML = `<div class="empty">${esc(data.error)}</div>`;
+    } else if (!data.length) {
+      list.innerHTML = '<div class="empty">No open pull requests.</div>';
+    } else {
+      list.innerHTML = data.map(pr => `
+        <div class="pr-item" data-number="${pr.number}">
+          <span class="pr-number">#${pr.number}</span>
+          <span class="pr-title">${esc(pr.title)}</span>
+          <span class="pr-meta">
+            <span>${pr.author ? (pr.author.login || pr.author) : ''}</span>
+            <span>${pr.headRefName || ''}</span>
+            <span class="pr-stat-add">+${pr.additions || 0}</span>
+            <span class="pr-stat-del">-${pr.deletions || 0}</span>
+            <span>${pr.changedFiles || 0} files</span>
+          </span>
+        </div>
+      `).join('');
+    }
+    document.getElementById('pr-list-section').style.display = '';
+  } catch(e) {
+    document.getElementById('pr-list').innerHTML = '<div class="empty">Failed to load PRs.</div>';
+    document.getElementById('pr-list-section').style.display = '';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Load PRs';
+});
+
+function hideAll() {
+  for (const id of ['pr-detail-section','files-section','actions-section','merged-banner']) {
+    document.getElementById(id).style.display = 'none';
+  }
+  document.getElementById('merged-banner').classList.remove('visible');
+  currentPR = null;
+  fileComments = {};
+  reviewText = '';
+}
+
+// ── Select PR ──
+document.getElementById('pr-list').addEventListener('click', async (e) => {
+  const item = e.target.closest('.pr-item');
+  if (!item) return;
+
+  const number = item.dataset.number;
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+
+  document.querySelectorAll('.pr-item').forEach(el => el.classList.remove('selected'));
+  item.classList.add('selected');
+
+  // Reset state
+  fileComments = {};
+  reviewText = '';
+  document.getElementById('pr-detail-section').style.display = '';
+  document.getElementById('pr-detail-title').innerHTML = '<span class="spinner"></span> Loading PR...';
+  document.getElementById('pr-detail-info').innerHTML = '';
+  document.getElementById('pr-detail-body').textContent = '';
+  document.getElementById('files-section').style.display = 'none';
+  document.getElementById('actions-section').style.display = 'none';
+  document.getElementById('merged-banner').style.display = 'none';
+  document.getElementById('review-output').classList.remove('visible');
+  document.getElementById('fix-output').classList.remove('visible');
+  document.getElementById('submit-bar').style.display = 'none';
+  document.getElementById('fix-bar').style.display = 'none';
+
+  try {
+    const resp = await fetch(`${BASE}/api/prs/${account}/${project}/${number}`);
+    const pr = await resp.json();
+    if (pr.error) {
+      document.getElementById('pr-detail-title').textContent = 'Error: ' + pr.error;
+      return;
+    }
+    currentPR = pr;
+    renderPRDetail(pr);
+    renderFiles(pr.diff || '');
+    document.getElementById('files-section').style.display = '';
+    document.getElementById('actions-section').style.display = '';
+
+    // Restore saved review data if available
+    const saved = await loadReviewData();
+    if (saved) {
+      if (saved.review_text) {
+        reviewText = saved.review_text;
+        const output = document.getElementById('review-output');
+        output.textContent = reviewText;
+        output.classList.add('visible');
+        document.getElementById('submit-bar').style.display = 'flex';
+      }
+      if (saved.file_comments && Object.keys(saved.file_comments).length) {
+        fileComments = saved.file_comments;
+        for (const [file, text] of Object.entries(fileComments)) {
+          const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+          if (area) {
+            renderSavedComment(area, file, text);
+            const fileEl = area.closest('.diff-file');
+            if (fileEl) updateFileBadge(fileEl, file);
+          }
+        }
+      }
+    }
+    updateCommentCount();
+  } catch(e) {
+    document.getElementById('pr-detail-title').textContent = 'Failed to load PR.';
+  }
+});
+
+function renderPRDetail(pr) {
+  document.getElementById('pr-detail-title').textContent = `#${pr.number} ${pr.title}`;
+  document.getElementById('pr-detail-info').innerHTML = [
+    pr.author ? `<span>${pr.author.login || pr.author}</span>` : '',
+    `<span>${pr.headRefName || ''} -> ${pr.baseRefName || ''}</span>`,
+    `<span class="pr-stat-add">+${pr.additions || 0}</span>`,
+    `<span class="pr-stat-del">-${pr.deletions || 0}</span>`,
+    `<span>${pr.changedFiles || 0} files</span>`,
+  ].join('');
+  document.getElementById('pr-detail-body').textContent = pr.body || '(no description)';
+}
+
+// ── Parse diff into per-file chunks ──
+function parseDiff(diff) {
+  const files = [];
+  let current = null;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('diff --git')) {
+      const name = line.replace(/^diff --git a\//, '').replace(/ b\/.*$/, '');
+      current = { name, additions: 0, deletions: 0, lines: [] };
+      files.push(current);
+    } else if (!current) {
+      continue;
+    } else if (line.startsWith('@@')) {
+      current.lines.push({ type: 'hunk', text: line });
+    } else if (line.startsWith('+') && !line.startsWith('+++')) {
+      current.additions++;
+      current.lines.push({ type: 'add', text: line });
+    } else if (line.startsWith('-') && !line.startsWith('---')) {
+      current.deletions++;
+      current.lines.push({ type: 'del', text: line });
+    } else if (!line.startsWith('index ') && !line.startsWith('---') && !line.startsWith('+++') && !line.startsWith('new file') && !line.startsWith('old mode') && !line.startsWith('new mode') && !line.startsWith('deleted file')) {
+      current.lines.push({ type: 'ctx', text: line });
+    }
+  }
+  return files;
+}
+
+function renderFiles(diff) {
+  const files = parseDiff(diff);
+  const container = document.getElementById('files-list');
+  if (!files.length) {
+    container.innerHTML = '<div class="empty">No diff available.</div>';
+    return;
+  }
+  container.innerHTML = files.map((f, i) => {
+    const diffLines = f.lines.map(l =>
+      `<div class="diff-line ${l.type}">${esc(l.text)}</div>`
+    ).join('');
+    return `
+      <div class="diff-file" data-file="${esc(f.name)}" data-index="${i}">
+        <div class="diff-file-header">
+          <span class="diff-file-chevron">&#9660;</span>
+          <span class="diff-file-name">${esc(f.name)}</span>
+          <span class="diff-file-stats">
+            <span class="pr-stat-add">+${f.additions}</span>
+            <span class="pr-stat-del">-${f.deletions}</span>
+          </span>
+          <button class="comment-btn-file" data-file="${esc(f.name)}">+ Comment</button>
+        </div>
+        <div class="diff-file-body">${diffLines}</div>
+        <div class="file-comment-area" data-file="${esc(f.name)}"></div>
+      </div>`;
+  }).join('');
+}
+
+// ── Toggle file collapse ──
+document.getElementById('files-list').addEventListener('click', (e) => {
+  // Collapse toggle
+  const header = e.target.closest('.diff-file-header');
+  if (header && !e.target.closest('.comment-btn-file')) {
+    header.closest('.diff-file').classList.toggle('collapsed');
+    return;
+  }
+
+  // Add comment button
+  const commentBtn = e.target.closest('.comment-btn-file');
+  if (commentBtn) {
+    const file = commentBtn.dataset.file;
+    const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+    // Don't add if there's already an unsaved textarea
+    if (area.querySelector('.file-comment-text')) return;
+    // If there's already a saved comment, show edit
+    if (fileComments[file]) {
+      showEditComment(area, file);
+    } else {
+      showNewComment(area, file);
+    }
+    return;
+  }
+
+  // Save comment
+  const saveBtn = e.target.closest('.save-comment-btn');
+  if (saveBtn) {
+    const file = saveBtn.dataset.file;
+    const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+    const ta = area.querySelector('.file-comment-text');
+    const text = ta.value.trim();
+    if (text) {
+      fileComments[file] = text;
+      renderSavedComment(area, file, text);
+      // Update badge on file header
+      const fileEl = area.closest('.diff-file');
+      updateFileBadge(fileEl, file);
+    } else {
+      area.innerHTML = '';
+    }
+    updateCommentCount();
+    saveReviewData();
+    return;
+  }
+
+  // Cancel comment
+  const cancelBtn = e.target.closest('.cancel-comment-btn');
+  if (cancelBtn) {
+    const file = cancelBtn.dataset.file;
+    const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+    if (fileComments[file]) {
+      renderSavedComment(area, file, fileComments[file]);
+    } else {
+      area.innerHTML = '';
+    }
+    return;
+  }
+
+  // Remove comment
+  const removeBtn = e.target.closest('.remove-comment');
+  if (removeBtn) {
+    const file = removeBtn.dataset.file;
+    delete fileComments[file];
+    const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+    area.innerHTML = '';
+    const fileEl = area.closest('.diff-file');
+    updateFileBadge(fileEl, file);
+    updateCommentCount();
+    saveReviewData();
+    return;
+  }
+
+  // Edit comment
+  const editBtn = e.target.closest('.edit-comment');
+  if (editBtn) {
+    const file = editBtn.dataset.file;
+    const area = document.querySelector(`.file-comment-area[data-file="${CSS.escape(file)}"]`);
+    showEditComment(area, file);
+    return;
+  }
+});
+
+function showNewComment(area, file) {
+  area.innerHTML = `
+    <div class="file-comment">
+      <textarea class="file-comment-text" placeholder="Leave a comment on ${esc(file)}..." autofocus></textarea>
+      <div class="file-comment-actions">
+        <button class="btn btn-sm save-comment-btn" data-file="${esc(file)}">Save</button>
+        <button class="btn btn-sm btn-outline cancel-comment-btn" data-file="${esc(file)}">Cancel</button>
+      </div>
+    </div>`;
+  area.querySelector('.file-comment-text').focus();
+}
+
+function showEditComment(area, file) {
+  area.innerHTML = `
+    <div class="file-comment">
+      <textarea class="file-comment-text" autofocus>${esc(fileComments[file] || '')}</textarea>
+      <div class="file-comment-actions">
+        <button class="btn btn-sm save-comment-btn" data-file="${esc(file)}">Save</button>
+        <button class="btn btn-sm btn-outline cancel-comment-btn" data-file="${esc(file)}">Cancel</button>
+      </div>
+    </div>`;
+  area.querySelector('.file-comment-text').focus();
+}
+
+function renderSavedComment(area, file, text) {
+  area.innerHTML = `
+    <div class="file-comment">
+      <div class="saved-comment">
+        ${esc(text)}
+        <button class="edit-comment" data-file="${esc(file)}" title="Edit" style="position:absolute;top:6px;right:30px;background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:11px;padding:2px 4px;">edit</button>
+        <button class="remove-comment" data-file="${esc(file)}" title="Remove">&times;</button>
+      </div>
+    </div>`;
+}
+
+function updateFileBadge(fileEl, file) {
+  const header = fileEl.querySelector('.diff-file-header');
+  let badge = header.querySelector('.comment-badge');
+  if (fileComments[file]) {
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'comment-badge';
+      header.insertBefore(badge, header.querySelector('.comment-btn-file'));
+    }
+    badge.textContent = '1';
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
+// ── SSE stream helper ──
+async function streamSSE(url, body, outputEl, onToken) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let text = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      try {
+        const evt = JSON.parse(line.slice(6));
+        if (evt.token) {
+          text += evt.token;
+          outputEl.textContent = text;
+          outputEl.scrollTop = outputEl.scrollHeight;
+          if (onToken) onToken(evt.token);
+        }
+      } catch(e) {}
+    }
+  }
+  return text;
+}
+
+// ── Review with Claude ──
+document.getElementById('review-btn').addEventListener('click', async () => {
+  if (!currentPR) return;
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  const instructions = document.getElementById('review-instructions').value.trim();
+
+  const btn = document.getElementById('review-btn');
+  const output = document.getElementById('review-output');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Reviewing...';
+  output.textContent = '';
+  output.classList.add('visible');
+  document.getElementById('submit-bar').style.display = 'none';
+  reviewText = '';
+
+  try {
+    reviewText = await streamSSE(
+      `${BASE}/api/prs/${account}/${project}/${currentPR.number}/review`,
+      { title: currentPR.title, body: currentPR.body || '', diff: currentPR.diff || '', instructions },
+      output
+    );
+    if (reviewText.trim()) {
+      document.getElementById('submit-bar').style.display = 'flex';
+      saveReviewData();
+    }
+  } catch(e) {
+    output.textContent += '\n[Error: ' + e.message + ']';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Review with Claude';
+});
+
+// ── Post as Comment ──
+document.getElementById('submit-btn').addEventListener('click', async () => {
+  if (!currentPR || !reviewText.trim()) return;
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  const statusEl = document.getElementById('submit-status');
+  const btn = document.getElementById('submit-btn');
+
+  btn.disabled = true;
+  btn.textContent = 'Posting...';
+  statusEl.className = 'status-msg';
+  statusEl.textContent = '';
+
+  try {
+    const resp = await fetch(`${BASE}/api/prs/${account}/${project}/${currentPR.number}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment: reviewText.trim(), event: 'COMMENT' }),
+    });
+    const data = await resp.json();
+    if (data.error) {
+      statusEl.className = 'status-msg err';
+      statusEl.textContent = data.error;
+    } else {
+      statusEl.className = 'status-msg ok';
+      statusEl.textContent = 'Posted!';
+    }
+  } catch(e) {
+    statusEl.className = 'status-msg err';
+    statusEl.textContent = 'Failed to post.';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Post as Comment';
+});
+
+// ── Request Changes (triggers Claude to fix) ──
+async function runFix(feedbackReviewText, feedbackComments) {
+  if (!currentPR) return;
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  const output = document.getElementById('fix-output');
+  const statusEl = document.getElementById('fix-status');
+
+  output.textContent = '';
+  output.classList.add('visible');
+  statusEl.className = 'status-msg';
+  statusEl.textContent = '';
+
+  const comments = Object.entries(feedbackComments).map(([file, comment]) => ({ file, comment }));
+
+  try {
+    const text = await streamSSE(
+      `${BASE}/api/prs/${account}/${project}/${currentPR.number}/fix`,
+      { title: currentPR.title, review_text: feedbackReviewText, comments },
+      output
+    );
+    if (text && !text.includes('[Failed') && !text.includes('[Claude error')) {
+      statusEl.className = 'status-msg ok';
+      statusEl.textContent = 'Done! Reload the PR to see changes.';
+    }
+  } catch(e) {
+    output.textContent += '\n[Error: ' + e.message + ']';
+    statusEl.className = 'status-msg err';
+    statusEl.textContent = 'Fix failed.';
+  }
+}
+
+document.getElementById('request-changes-btn').addEventListener('click', async () => {
+  if (!currentPR) return;
+  if (!reviewText.trim() && !Object.keys(fileComments).length) {
+    document.getElementById('submit-status').className = 'status-msg err';
+    document.getElementById('submit-status').textContent = 'Add review feedback or file comments first.';
+    return;
+  }
+  const btn = document.getElementById('request-changes-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Fixing...';
+  await runFix(reviewText, fileComments);
+  btn.disabled = false;
+  btn.textContent = 'Request Changes';
+});
+
+// ── Fix with Claude (from file comments only) ──
+document.getElementById('fix-btn').addEventListener('click', async () => {
+  if (!currentPR || !Object.keys(fileComments).length) return;
+  const btn = document.getElementById('fix-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Fixing...';
+  await runFix('', fileComments);
+  btn.disabled = false;
+  btn.textContent = 'Fix with Claude';
+});
+
+// ── Merge PR ──
+document.getElementById('merge-btn').addEventListener('click', async () => {
+  if (!currentPR) return;
+  if (!confirm(`Merge PR #${currentPR.number}?`)) return;
+
+  const account = document.getElementById('account-select').value;
+  const project = document.getElementById('project-select').value;
+  const method = document.getElementById('merge-method').value;
+  const statusEl = document.getElementById('merge-status');
+  const btn = document.getElementById('merge-btn');
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Merging...';
+  statusEl.className = 'status-msg';
+  statusEl.textContent = '';
+
+  try {
+    const resp = await fetch(`${BASE}/api/prs/${account}/${project}/${currentPR.number}/merge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment: reviewText.trim() || '', method, delete_branch: true }),
+    });
+    const data = await resp.json();
+    if (data.error) {
+      statusEl.className = 'status-msg err';
+      statusEl.textContent = data.error;
+    } else {
+      // Show merged banner and clean up
+      const banner = document.getElementById('merged-banner');
+      banner.textContent = `PR #${currentPR.number} merged successfully.`;
+      banner.classList.add('visible');
+      banner.style.display = 'block';
+      document.getElementById('files-section').style.display = 'none';
+      document.getElementById('actions-section').style.display = 'none';
+      // Remove from list
+      const item = document.querySelector(`.pr-item[data-number="${currentPR.number}"]`);
+      if (item) item.remove();
+      currentPR = null;
+    }
+  } catch(e) {
+    statusEl.className = 'status-msg err';
+    statusEl.textContent = 'Failed to merge.';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Merge PR';
+});
+
+init();
+</script>
+</body>
+</html>
