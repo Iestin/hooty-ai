@@ -17,6 +17,7 @@ from flask import (
 )
 
 from . import router
+from .auth import init_auth
 from .chat import ChatService, error_response
 from .chat_app import ChatStore, chat_app
 from .knowledge import KnowledgeBase, KnowledgeError
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, client: OllamaClient | None = N
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.extensions["hooty"] = Hooty(settings, client, registry, toolbox, chat)
     app.extensions["hooty_chats"] = ChatStore(settings.data_dir / "chats")
+    init_auth(app, settings.data_dir, settings.get("auth", "session_days"))
     app.register_blueprint(api)
     app.register_blueprint(chat_app)
     return app

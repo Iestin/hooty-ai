@@ -60,6 +60,8 @@ DEFAULTS: dict[str, Any] = {
     "memory": {"max_entries": 100},
     # Context window assumed when budgeting injected text, unless a model sets num_ctx.
     "context": {"default_num_ctx": 8192},
+    # Web UI login. The hash is set with `hooty-ai password`, never through the API.
+    "auth": {"password_hash": "", "session_days": 30},
 }
 
 # env var -> (section, key, type)
@@ -103,6 +105,7 @@ class Settings:
         self._env = dict(env)
         self._lock = threading.Lock()
         self._values = self._resolve()
+        self._mtime = self._file_mtime()
 
     # ── Loading ───────────────────────────────────────────────────────
 
@@ -161,9 +164,44 @@ class Settings:
             self._values = self._resolve()
             self._save()
 
+    def _file_mtime(self) -> tuple[int, int]:
+        """(modified time in ns, size): changes whenever the file is rewritten."""
+        path = self.data_dir / CONFIG_FILENAME
+        if not path.exists():
+            return (0, 0)
+        stat = path.stat()
+        return (stat.st_mtime_ns, stat.st_size)
+
+    def reload_if_changed(self) -> None:
+        """Pick up edits made to hooty.yaml outside this process (e.g. a new password)."""
+        mtime = self._file_mtime()
+        if mtime == self._mtime:
+            return
+        with self._lock:
+            path = self.data_dir / CONFIG_FILENAME
+            try:
+                values = yaml.safe_load(path.read_text()) or {} if path.exists() else {}
+            except (OSError, yaml.YAMLError) as e:
+                log.warning("Ignoring unreadable %s: %s", path, e)
+                return
+            if isinstance(values, dict):
+                self._file_values = values
+                self._values = self._resolve()
+            self._mtime = mtime
+
+    def set_password_hash(self, password_hash: str) -> None:
+        """Store a new web UI password hash (used by the `hooty-ai password` command)."""
+        with self._lock:
+            self._file_values = _deep_merge(
+                self._file_values, {"auth": {"password_hash": password_hash}}
+            )
+            self._values = self._resolve()
+            self._save()
+
     def _save(self) -> None:
         path = self.data_dir / CONFIG_FILENAME
         path.write_text(dump_yaml(self._file_values))
+        self._mtime = self._file_mtime()
 
 
 def _validate(changes: Any, schema: Any, path: str) -> Any:

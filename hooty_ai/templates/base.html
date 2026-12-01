@@ -12,6 +12,10 @@
   <a class="topnav-brand" href="{{ url_for('api.home') }}">hooty</a>
   <a class="topnav-link {{ 'active' if section == 'chat' }}" href="{{ url_for('chat_app.page') }}">Chat</a>
   <a class="topnav-link {{ 'active' if section == 'manage' }}" href="{{ url_for('api.manage') }}">Manage</a>
+  <span class="topnav-spacer"></span>
+  <form class="topnav-form" method="post" action="{{ url_for('auth.logout') }}">
+    <button class="topnav-button" type="submit">Sign out</button>
+  </form>
 </nav>
 <main class="page">
 {% block content %}{% endblock %}
