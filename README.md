@@ -2,18 +2,19 @@
 
 [![CI](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml)
 
-A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your local models tools, web search, memory, and a knowledge base, and puts them behind a chat app and a management dashboard. Everything runs on your own machine.
+A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your local models tools, web search, memory, and a knowledge base, and puts them behind a chat app, a coding pipeline, and a management dashboard. Everything runs on your own machine.
 
 ![Hooty's Chat app: a model uses the calculator tool to split a dinner bill, with the tool step and its thinking shown](docs/chat.png)
 
 | Section | What it's for |
 |---|---|
 | **Chat** | Conversations with any local model: streaming answers, visible tool use, image and file attachments, chat search |
-| **Manage** | Models (capabilities detected from Ollama), system prompt, routing, memories, and documents |
+| **Code** | Turns a task into a reviewed pull request: Claude Code plans and reviews, local models draft in parallel (powered by Code Conductor) |
+| **Manage** | Models (capabilities detected from Ollama), system prompt, routing, memories, documents, and Code's accounts and prompts |
 | **API** | Ollama-compatible, so any Ollama app can use Hooty's tools and memory just by changing its URL |
 
 ```
- Chat · Manage (web)          other Ollama apps
+ Chat · Code · Manage (web)   other Ollama apps
           │                          │  Ollama API
           ▼                          ▼
    Hooty :7840   system prompt · tools · memory · knowledge · routing
@@ -32,7 +33,8 @@ A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your loc
 - **Smart routing.** `GET /api/route?message=...` picks a model by task type (coding, vision, reasoning, chat).
 - **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in Manage.
 - **Knowledge base.** Upload notes, docs, code, or PDFs; models search them when you ask about your documents (SQLite full-text search, no extra services).
-- **Manage.** Models, the system prompt, routing, memories, and documents in one place.
+- **Code.** Give it a task (a prompt, a Markdown file, or a GitHub/GitLab issue) and it plans, drafts, reviews, commits, and opens a pull request. Jobs keep running when you close the browser.
+- **Manage.** Models, the system prompt, routing, memories, documents, and Code's accounts and prompts in one place.
 - **One config file.** `hooty.yaml` with environment variable overrides.
 
 ## Quick start
@@ -123,6 +125,52 @@ Manage can change the system prompt, your name and timezone, routing, and search
 
 Upgrading from an older version? An existing `data/rules.yaml` is migrated into `hooty.yaml` automatically, and your model notes in `data/models.yaml` are kept.
 
+## Code
+
+Code turns a task into a reviewed pull request. It's powered by [Code Conductor](https://github.com/Iestin/code-conductor), now part of Hooty (its history is kept in this repo). Claude Code is the senior engineer; your local Ollama models are fast, free draft workers.
+
+```
+task (prompt · tasks.md · issue)
+  1. Plan     Claude Code reads the project's CLAUDE.md and splits the task into subtasks,
+              giving each one its own files (no two subtasks write the same file)
+  2. Branch   git checkout -b <branch> from an up-to-date main
+  3. Draft    local Ollama agents write their files in parallel
+  4. Review   Claude Code fixes bugs, does the hard subtasks itself, and runs the tests
+  5. Ship     commit, push, and open a pull request (GitHub) or merge request (GitLab)
+```
+
+On the **Code** page, pick an account and project, describe the task, and start a job. The log streams live; you can stop, retry, or remove jobs. **Plan** mode instead breaks a big feature into issues and/or a `tasks.md`. Options: **Dry run** (plan only), **Skip PR**, and **Local only** (a "senior" Ollama model replaces Claude; it's also the fallback when Claude is unavailable). **+ New project** and **Clone project** set up repos.
+
+**Accounts.** Each account (e.g. `personal`, `work`) has its own logins and projects:
+
+| What | Where |
+|---|---|
+| Projects | `<code.projects_dir>/<account>/<project>`, default `~/projects` (set in `hooty.yaml`, not over the API) |
+| Claude Code login | `~/.claude-<account>` |
+| GitHub / GitLab / Bitbucket login | `~/.config/gh-<account>`, `~/.config/glab-<account>` |
+
+Add accounts and connect source control tokens in **Manage → Accounts**. **Manage → Prompts** edits the quality rules given to the local agents and the instructions given to the reviewer. Each project needs a `CLAUDE.md` describing it, its conventions, and its test commands.
+
+**Requirements.** Code runs these on the server. If Claude Code isn't installed, the Code page shows what to install instead of the job form.
+
+| Program | Needed for |
+|---|---|
+| [Claude Code](https://www.anthropic.com/claude-code) (`npm install -g @anthropic-ai/claude-code`) | Planning, review, and commits (required, unless every job is Local only) |
+| Git | Branches and commits (required) |
+| [`gh`](https://cli.github.com) / [`glab`](https://gitlab.com/gitlab-org/cli) | Pull/merge requests |
+| Docker with a `claude-base` image | Issues, cloning, and repo lists run gh/glab in a container with the account's login |
+| tmux | Jobs run in a tmux session you can `tmux attach -t hooty-code-<job id>` to; without it they run as background processes |
+
+Jobs run `hooty-ai conduct` in the background, so you can also run the pipeline from a terminal:
+
+```bash
+hooty-ai conduct --source prompt:"add a health endpoint" --project-dir ~/projects/personal/my-api
+hooty-ai conduct --source github:42 --project-dir ~/projects/work/service --account work
+hooty-ai conduct --source tasks-plan:"user accounts" --project-dir ~/projects/personal/my-api --dry-run
+```
+
+Sources: `prompt:"..."`, `file:path`, `github` (next open issue), `github:<number>`, `github-plan:"..."`, `tasks-plan:"..."`, `both-plan:"..."`. Other options: `--agents`, `--agent-timeout`, `--model`, `--senior-model`, `--no-claude`, `--account`, `--repo`, `--dry-run`, `--no-pr` (`hooty-ai conduct --help`). The last run's model, agents, timeout, and account are remembered. Job logs, settings, and prompts are kept in `data/code/`.
+
 ## Coming from Cove Chat
 
 Chat is the former Cove Chat, now part of Hooty (its history is kept in this repo). To bring your old conversations over, copy them into Hooty's data folder:
@@ -139,7 +187,7 @@ Any Ollama client works. Set its Ollama URL to Hooty AI, for example:
 export OLLAMA_BASE=http://localhost:7840
 ```
 
-[Code Conductor](https://github.com/Iestin/code-conductor) reads `OLLAMA_BASE` and uses Ollama directly when it isn't set.
+Code uses the Ollama URL from Hooty's settings.
 
 ## API
 
@@ -165,11 +213,12 @@ export OLLAMA_BASE=http://localhost:7840
 
 ## Security
 
-- **The web UI needs a password.** Chat, Manage, and their APIs require signing in. The password is set from the server's terminal with `hooty-ai password` (stored as a salted hash), so nobody on the network can claim it first. Repeated wrong guesses lock an address out for a minute, sessions use HTTP-only, SameSite cookies, and changing the password signs everyone out.
+- **The web UI needs a password.** Chat, Code, Manage, and their APIs require signing in. The password is set from the server's terminal with `hooty-ai password` (stored as a salted hash), so nobody on the network can claim it first. Repeated wrong guesses lock an address out for a minute, sessions use HTTP-only, SameSite cookies, and changing the password signs everyone out.
 - **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
+- **Code runs Claude Code with `--dangerously-skip-permissions`** in the chosen project, so it can run commands there without asking. Only point it at repos you trust. Files written by local models must stay inside the project (paths are resolved first, so `..` and symlinks can't escape), and account, project, and job names from the browser are checked before they're used as paths.
 
 ## Running as a service
 
@@ -203,7 +252,7 @@ Then run `systemctl --user enable --now hooty-ai`.
 
 ```bash
 .venv/bin/pip install -e '.[dev]'   # adds pytest and ruff
-.venv/bin/pytest                    # ~100 tests, no Ollama needed
+.venv/bin/pytest                    # ~300 tests, no Ollama, Claude, or Docker needed
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
 
@@ -224,7 +273,19 @@ hooty_ai/
   prompts.py      System prompt and timezone handling
   tools/          One module per tool group, registered with @tool
   chat_app.py     Chat app: chat storage and streaming to the browser
-  templates/      base.html (top nav), chat.html, manage.html
+  code/           Code: the pipeline behind `hooty-ai conduct` and the Code app
+    pipeline.py   The run: plan, branch, agents, review, commit (and the CLI options)
+    planning.py   Task sources, plans, and reading JSON from model replies
+    prompts.py    Every prompt, plus the editable prompt context
+    agents.py     Local Ollama agents and the senior-model fallback
+    claude.py     Running Claude Code
+    git_ops.py    Git commands
+    platforms.py  GitHub, GitLab, Bitbucket: issues, PRs, repos, logins
+    paths.py      Credential folders, finding programs, safe paths
+    jobs.py       Background jobs (tmux or a detached process) and their logs
+    requirements.py  Which programs Code needs, for the setup guidance
+    web.py        The /code pages and API
+  templates/      base.html (top nav), chat.html, code.html, manage.html
   static/         Per-page CSS/JS; vendor/ holds marked + DOMPurify for Markdown
 ```
 
