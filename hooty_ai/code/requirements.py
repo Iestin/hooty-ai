@@ -34,14 +34,14 @@ _REQUIREMENTS = (
         "GitHub CLI",
         "gh",
         False,
-        "opens pull requests for GitHub accounts",
+        "opens, reviews, and merges pull requests for GitHub accounts",
         "brew install gh",
     ),
     (
         "GitLab CLI",
         "glab",
         False,
-        "opens merge requests for GitLab accounts",
+        "opens, reviews, and merges merge requests for GitLab accounts",
         "brew install glab",
     ),
     (

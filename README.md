@@ -34,7 +34,7 @@ A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your loc
 - **Smart routing.** `GET /api/route?message=...` picks a model by task type (coding, vision, reasoning, chat).
 - **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in Manage.
 - **Knowledge base.** Upload notes, docs, code, or PDFs; models search them when you ask about your documents (SQLite full-text search, no extra services).
-- **Code.** Give it a task (a prompt, a Markdown file, or a GitHub/GitLab issue) and it plans, drafts, reviews, commits, and opens a pull request. Jobs keep running when you close the browser.
+- **Code.** Give it a task (a prompt, a Markdown file, or a GitHub/GitLab issue) and it plans, drafts, reviews, commits, and opens a pull request. Jobs keep running when you close the browser. **Reviews** lets Claude review open pull requests, fix the feedback, and merge.
 - **Manage.** Models, the system prompt, routing, memories, documents, and Code's accounts and prompts in one place.
 - **One config file.** `hooty.yaml` with environment variable overrides.
 
@@ -142,6 +142,15 @@ task (prompt · tasks.md · issue)
 
 On the **Code** page, pick an account and project, describe the task, and start a job. The log streams live; you can stop, retry, or remove jobs. **Plan** mode instead breaks a big feature into issues and/or a `tasks.md`. Options: **Dry run** (plan only), **Skip PR**, and **Local only** (a "senior" Ollama model replaces Claude; it's also the fallback when Claude is unavailable). **+ New project** and **Clone project** set up repos.
 
+The Code page has sub-tabs, which you can link to: **Jobs** (`/code`) and **Reviews** (`/code#reviews`).
+
+**Reviews.** Pick an account and project to list its open pull requests (GitHub and GitLab through `gh`/`glab`, Bitbucket through its REST API). Open one to see its diff, then:
+
+- **Review with Claude** streams Claude Code's review (bugs, security, data integrity; not style) into an editable box. Add your own instructions and per-file comments. Drafts are saved as you go in `data/code/reviews/<account>/<project>/<number>.json`.
+- **Post review** as a comment, approval, or change request.
+- **Fix with Claude** checks out the PR branch, lets Claude address the review and comments and commit, pushes the branch, and switches the project back to the branch it was on. It refuses to start if the project has uncommitted changes.
+- **Merge** with a merge commit (the default), squash, or rebase, optionally deleting the branch.
+
 **Accounts.** Each account (e.g. `personal`, `work`) has its own logins and projects:
 
 | What | Where |
@@ -158,7 +167,7 @@ Add accounts and connect source control tokens in **Manage → Accounts**. **Man
 |---|---|
 | [Claude Code](https://www.anthropic.com/claude-code) (`npm install -g @anthropic-ai/claude-code`) | Planning, review, and commits (required, unless every job is Local only) |
 | Git | Branches and commits (required) |
-| [`gh`](https://cli.github.com) / [`glab`](https://gitlab.com/gitlab-org/cli) | Pull/merge requests |
+| [`gh`](https://cli.github.com) / [`glab`](https://gitlab.com/gitlab-org/cli) | Opening, reviewing, and merging pull/merge requests |
 | Docker with a `claude-base` image | Issues, cloning, and repo lists run gh/glab in a container with the account's login |
 | tmux | Jobs run in a tmux session you can `tmux attach -t hooty-code-<job id>` to; without it they run as background processes |
 
@@ -219,7 +228,7 @@ Code uses the Ollama URL from Hooty's settings.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
-- **Code runs Claude Code with `--dangerously-skip-permissions`** in the chosen project, so it can run commands there without asking. Only point it at repos you trust. Files written by local models must stay inside the project (paths are resolved first, so `..` and symlinks can't escape), and account, project, and job names from the browser are checked before they're used as paths.
+- **Code runs Claude Code with `--dangerously-skip-permissions`** in the chosen project, so it can run commands there without asking. Only point it at repos you trust. Files written by local models must stay inside the project (paths are resolved first, so `..` and symlinks can't escape), and account, project, and job names from the browser are checked before they're used as paths. Reviews check PR numbers, review types, and merge methods against fixed lists, and pass review text to `gh`/`glab` as a single argument (never through a shell).
 
 ## Running as a service
 
@@ -279,13 +288,14 @@ hooty_ai/
     planning.py   Task sources, plans, and reading JSON from model replies
     prompts.py    Every prompt, plus the editable prompt context
     agents.py     Local Ollama agents and the senior-model fallback
-    claude.py     Running Claude Code
+    claude.py     Running Claude Code (and streaming it, with keep-alives)
+    reviews.py    PR reviews: Claude's review and fix prompts, the fix flow, saved drafts
     git_ops.py    Git commands
-    platforms.py  GitHub, GitLab, Bitbucket: issues, PRs, repos, logins
+    platforms.py  GitHub, GitLab, Bitbucket: issues, PRs (list, view, review, merge), repos, logins
     paths.py      Credential folders, finding programs, safe paths
     jobs.py       Background jobs (tmux or a detached process) and their logs
     requirements.py  Which programs Code needs, for the setup guidance
-    web.py        The /code pages and API
+    web.py        The /code page (Jobs and Reviews tabs) and its API
   templates/      base.html (top nav), chat.html, code.html, manage.html
   static/         Per-page CSS/JS; vendor/ holds marked + DOMPurify for Markdown
 ```

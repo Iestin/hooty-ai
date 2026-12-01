@@ -527,3 +527,310 @@ def save_source_control_login(account: str, platform: str, token: str, username:
         raise LoginError(f"Authentication failed: {status} {e.response.reason_phrase}") from e
     except (httpx.HTTPError, ValueError) as e:
         raise LoginError(f"Request failed: {e}") from e
+
+
+# ── Pull request reviews (the Reviews tab) ───────────────────────────
+# gh and glab run on this machine with the account's credential folders (as Code Conductor
+# did for reviews), always as argument lists. Bitbucket uses its REST API.
+
+MERGE_METHODS = ("merge", "squash", "rebase")
+REVIEW_EVENTS = ("COMMENT", "APPROVE", "REQUEST_CHANGES")
+CLI_TIMEOUT = 30
+DIFF_TIMEOUT = 60
+MAX_DIFF_CHARS = 2_000_000
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+_BITBUCKET_REMOTE = re.compile(
+    r"bitbucket\.org[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+)
+BITBUCKET_API = "https://api.bitbucket.org/2.0"
+
+
+class PullRequestError(Exception):
+    """A pull request call that failed. `status` is the HTTP status to report."""
+
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def platform_env(account: str) -> dict[str, str]:
+    """build_env, plus glab's config folder so GitLab calls use the account's login."""
+    env = paths.build_env(account)
+    env["GLAB_CONFIG_DIR"] = str(paths.glab_dir(account))
+    return env
+
+
+def run_cli(
+    account: str, project_dir: Path, args: list[str], timeout: int = CLI_TIMEOUT
+) -> subprocess.CompletedProcess:
+    """Run gh, glab, or git (args[0]) in the project with the account's credentials."""
+    cmd = [paths.command(args[0]), *args[1:]]
+    try:
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=project_dir,
+            env=platform_env(account),
+        )
+    except subprocess.TimeoutExpired as e:
+        raise PullRequestError(f"{args[0]} timed out after {timeout}s", 504) from e
+    except OSError as e:
+        raise PullRequestError(f"Could not run {args[0]}: {e}") from e
+
+
+def _checked(result: subprocess.CompletedProcess) -> str:
+    if result.returncode != 0:
+        raise PullRequestError(
+            result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
+        )
+    return result.stdout
+
+
+def _json(text: str, what: str):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise PullRequestError(f"Unexpected {what} output: {e}") from e
+
+
+def _author(raw) -> str:
+    if isinstance(raw, dict):
+        return str(raw.get("login") or raw.get("username") or raw.get("display_name") or "")
+    return str(raw or "")
+
+
+def normalize_pr(raw: dict, platform: str) -> dict:
+    """gh, glab, or Bitbucket pull request JSON -> one shape for the page."""
+    if platform == "gitlab":
+        return {
+            "number": raw.get("iid"),
+            "title": raw.get("title", ""),
+            "body": raw.get("description") or "",
+            "author": _author(raw.get("author")),
+            "branch": raw.get("source_branch", ""),
+            "base": raw.get("target_branch", ""),
+            "state": raw.get("state", ""),
+            "url": raw.get("web_url", ""),
+            "additions": None,
+            "deletions": None,
+            "changed_files": None,
+            "created_at": raw.get("created_at", ""),
+        }
+    if platform == "bitbucket":
+        return {
+            "number": raw.get("id"),
+            "title": raw.get("title", ""),
+            "body": raw.get("description") or "",
+            "author": _author(raw.get("author")),
+            "branch": ((raw.get("source") or {}).get("branch") or {}).get("name", ""),
+            "base": ((raw.get("destination") or {}).get("branch") or {}).get("name", ""),
+            "state": raw.get("state", ""),
+            "url": ((raw.get("links") or {}).get("html") or {}).get("href", ""),
+            "additions": None,
+            "deletions": None,
+            "changed_files": None,
+            "created_at": raw.get("created_on", ""),
+        }
+    return {
+        "number": raw.get("number"),
+        "title": raw.get("title", ""),
+        "body": raw.get("body") or "",
+        "author": _author(raw.get("author")),
+        "branch": raw.get("headRefName", ""),
+        "base": raw.get("baseRefName", ""),
+        "state": raw.get("state", ""),
+        "url": raw.get("url", ""),
+        "additions": raw.get("additions"),
+        "deletions": raw.get("deletions"),
+        "changed_files": raw.get("changedFiles"),
+        "created_at": raw.get("createdAt", ""),
+    }
+
+
+_GH_FIELDS = "number,title,body,author,state,createdAt,headRefName,baseRefName,url,"
+_GH_FIELDS += "additions,deletions,changedFiles"
+
+
+def list_pull_requests(account: str, project_dir: Path) -> list[dict]:
+    """Open pull requests (merge requests on GitLab) for the project's repo."""
+    platform = detect_platform(account)
+    if platform == "github":
+        args = ["gh", "pr", "list", "--state", "open", "--limit", "50", "--json", _GH_FIELDS]
+        raw = _json(_checked(run_cli(account, project_dir, args)), "gh")
+    elif platform == "gitlab":
+        args = ["glab", "mr", "list", "--per-page", "50", "--output", "json"]
+        raw = _json(_checked(run_cli(account, project_dir, args)), "glab")
+    else:
+        data = _bitbucket(account, project_dir, "GET", "pullrequests", params={"state": "OPEN"})
+        raw = data.get("values", []) if isinstance(data, dict) else []
+    if not isinstance(raw, list):
+        raise PullRequestError("Unexpected pull request list")
+    return [normalize_pr(item, platform) for item in raw if isinstance(item, dict)]
+
+
+def get_pull_request(account: str, project_dir: Path, number: int) -> dict:
+    """One pull request with its diff (cut to MAX_DIFF_CHARS)."""
+    platform = detect_platform(account)
+    if platform == "github":
+        view = ["gh", "pr", "view", str(number), "--json", _GH_FIELDS]
+        pr = normalize_pr(_json(_checked(run_cli(account, project_dir, view)), "gh"), platform)
+        diff = run_cli(account, project_dir, ["gh", "pr", "diff", str(number)], DIFF_TIMEOUT)
+    elif platform == "gitlab":
+        view = ["glab", "mr", "view", str(number), "--output", "json"]
+        pr = normalize_pr(_json(_checked(run_cli(account, project_dir, view)), "glab"), platform)
+        diff = run_cli(account, project_dir, ["glab", "mr", "diff", str(number)], DIFF_TIMEOUT)
+    else:
+        path = f"pullrequests/{number}"
+        pr = normalize_pr(_bitbucket(account, project_dir, "GET", path), platform)
+        diff_text = _bitbucket(account, project_dir, "GET", f"{path}/diff", text=True)
+        pr["diff"] = diff_text[:MAX_DIFF_CHARS]
+        return pr
+    pr["diff"] = diff.stdout[:MAX_DIFF_CHARS] if diff.returncode == 0 else ""
+    return pr
+
+
+def submit_review(account: str, project_dir: Path, number: int, comment: str, event: str) -> str:
+    """Post a review. Returns a note when the platform only allowed a plain comment."""
+    if event not in REVIEW_EVENTS:
+        raise PullRequestError("Unknown review type", 400)
+    platform = detect_platform(account)
+    n = str(number)
+    if platform == "github":
+        if event == "COMMENT":
+            _checked(run_cli(account, project_dir, ["gh", "pr", "comment", n, "--body", comment]))
+            return ""
+        flag = "--approve" if event == "APPROVE" else "--request-changes"
+        result = run_cli(account, project_dir, ["gh", "pr", "review", n, flag, "--body", comment])
+        if result.returncode != 0 and "own pull request" in result.stderr:
+            _checked(run_cli(account, project_dir, ["gh", "pr", "comment", n, "--body", comment]))
+            return "GitHub doesn't allow that on your own PR, so it was posted as a comment."
+        _checked(result)
+        return ""
+    if platform == "gitlab":
+        _checked(run_cli(account, project_dir, ["glab", "mr", "note", n, "--message", comment]))
+        if event == "APPROVE":
+            _checked(run_cli(account, project_dir, ["glab", "mr", "approve", n]))
+        elif event == "REQUEST_CHANGES":
+            return "GitLab has no 'request changes', so it was posted as a comment."
+        return ""
+    _bitbucket(
+        account,
+        project_dir,
+        "POST",
+        f"pullrequests/{number}/comments",
+        body={"content": {"raw": comment}},
+    )
+    if event == "APPROVE":
+        _bitbucket(account, project_dir, "POST", f"pullrequests/{number}/approve")
+    elif event == "REQUEST_CHANGES":
+        _bitbucket(account, project_dir, "POST", f"pullrequests/{number}/request-changes")
+    return ""
+
+
+def merge_pull_request(
+    account: str, project_dir: Path, number: int, method: str, delete_branch: bool
+) -> None:
+    """Approve (best effort, it fails on your own PR) and merge with the chosen method."""
+    if method not in MERGE_METHODS:
+        raise PullRequestError("Unknown merge method", 400)
+    platform = detect_platform(account)
+    n = str(number)
+    if platform == "github":
+        run_cli(account, project_dir, ["gh", "pr", "review", n, "--approve"])  # may fail: fine
+        args = ["gh", "pr", "merge", n, f"--{method}"]
+        if delete_branch:
+            args.append("--delete-branch")
+        _checked(run_cli(account, project_dir, args, DIFF_TIMEOUT))
+    elif platform == "gitlab":
+        args = ["glab", "mr", "merge", n, "--yes"]
+        if method == "squash":
+            args.append("--squash")
+        elif method == "rebase":
+            args.append("--rebase")
+        if delete_branch:
+            args.append("--remove-source-branch")
+        _checked(run_cli(account, project_dir, args, DIFF_TIMEOUT))
+    else:
+        strategy = {"merge": "merge_commit", "squash": "squash"}.get(method)
+        if strategy is None:
+            raise PullRequestError("Bitbucket merges here support merge commit or squash", 400)
+        _bitbucket(
+            account,
+            project_dir,
+            "POST",
+            f"pullrequests/{number}/merge",
+            body={"merge_strategy": strategy, "close_source_branch": delete_branch},
+        )
+
+
+def checkout_pull_request(account: str, project_dir: Path, pr: dict) -> None:
+    """Check out the pull request's branch in the project folder."""
+    platform = detect_platform(account)
+    n = str(pr["number"])
+    if platform == "github":
+        _checked(run_cli(account, project_dir, ["gh", "pr", "checkout", n], DIFF_TIMEOUT))
+    elif platform == "gitlab":
+        _checked(run_cli(account, project_dir, ["glab", "mr", "checkout", n], DIFF_TIMEOUT))
+    else:
+        branch = str(pr.get("branch", ""))
+        if not is_valid_branch(branch):
+            raise PullRequestError(f"Unexpected branch name: {branch!r}")
+        _checked(run_cli(account, project_dir, ["git", "fetch", "origin", branch], DIFF_TIMEOUT))
+        _checked(run_cli(account, project_dir, ["git", "checkout", branch]))
+
+
+def is_valid_branch(name: str) -> bool:
+    """A plain branch name that can't be mistaken for an option or a path trick."""
+    return bool(_BRANCH.match(name)) and ".." not in name and not name.endswith((".lock", "/"))
+
+
+def bitbucket_repo(project_dir: Path) -> tuple[str, str]:
+    """(workspace, repo slug) from the project's `origin` remote."""
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            cwd=project_dir,
+            timeout=CLI_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise PullRequestError(f"Could not read the git remote: {e}") from e
+    match = _BITBUCKET_REMOTE.search(result.stdout.strip())
+    if result.returncode != 0 or not match:
+        raise PullRequestError("The project's origin remote isn't a Bitbucket repo", 400)
+    return match.group(1), match.group(2)
+
+
+def _bitbucket(
+    account: str,
+    project_dir: Path,
+    method: str,
+    path: str,
+    params: dict | None = None,
+    body: dict | None = None,
+    text: bool = False,
+):
+    """A Bitbucket REST call for the project's repo. Returns parsed JSON, or text."""
+    username, password = bitbucket_credentials(account)
+    if not username or not password:
+        raise PullRequestError("Sign in to Bitbucket for this account in Manage → Accounts", 400)
+    workspace, slug = bitbucket_repo(project_dir)
+    url = f"{BITBUCKET_API}/repositories/{workspace}/{slug}/{path}"
+    try:
+        with httpx.Client(
+            timeout=DIFF_TIMEOUT, auth=(username, password), follow_redirects=True
+        ) as client:
+            response = client.request(method, url, params=params, json=body)
+            response.raise_for_status()
+            if text:
+                return response.text
+            return response.json() if response.content else {}
+    except httpx.HTTPStatusError as e:
+        status = e.response.status_code
+        raise PullRequestError(f"Bitbucket: {status} {e.response.text[:300]}") from e
+    except (httpx.HTTPError, ValueError) as e:
+        raise PullRequestError(f"Bitbucket: {e}") from e

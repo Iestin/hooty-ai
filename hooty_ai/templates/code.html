@@ -53,6 +53,12 @@
   </div>
   {% endif %}
 
+  <div class="code-tabs" role="tablist">
+    <button type="button" class="code-tab-btn" role="tab" data-tab="jobs">Jobs</button>
+    <button type="button" class="code-tab-btn" role="tab" data-tab="reviews">Reviews</button>
+  </div>
+
+  <div class="code-tab" id="tab-jobs" role="tabpanel">
   <div class="code-grid">
 
     <!-- New job -->
@@ -155,6 +161,82 @@
       </div>
     </section>
   </div>
+  </div>
+
+  <!-- Reviews: pull requests for a project, Claude's review, fixes, and merging -->
+  <div class="code-tab" id="tab-reviews" role="tabpanel" hidden>
+  <div class="code-grid">
+    <section class="panel">
+      <div class="panel-title">Pull requests</div>
+      <div class="form-row">
+        <div>
+          <label for="rv-account">Account</label>
+          <select id="rv-account" class="account-choice"></select>
+        </div>
+        <div>
+          <label for="rv-project">Project</label>
+          <select id="rv-project"><option value="">Choose a project</option></select>
+        </div>
+      </div>
+      <button type="button" class="btn run-btn" id="rv-load">Load pull requests</button>
+      <div class="pr-list" id="rv-list"></div>
+    </section>
+
+    <section class="panel review-panel">
+      <div class="empty" id="rv-empty">Choose a pull request to review.</div>
+      <div id="rv-detail" hidden>
+        <div class="pr-head">
+          <div class="pr-title" id="rv-title"></div>
+          <a class="pr-link" id="rv-link" target="_blank" rel="noopener">Open ↗</a>
+        </div>
+        <div class="pr-info" id="rv-info"></div>
+        <div class="pr-body" id="rv-body"></div>
+        <div class="merged-banner" id="rv-merged" hidden></div>
+
+        <div class="rv-section" id="rv-actions">
+          <div class="section-label">Claude review</div>
+          <div class="action-row">
+            <input type="text" id="rv-instructions" placeholder="Extra instructions (optional), e.g. focus on security">
+            <button type="button" class="btn btn-accent" id="rv-review">Review with Claude</button>
+          </div>
+          <textarea id="rv-text" rows="10" placeholder="Run a review with Claude, or write your own. You can edit it before posting."></textarea>
+          <div class="action-row">
+            <button type="button" class="btn" id="rv-save">Save draft</button>
+            <span class="status-msg" id="rv-save-status"></span>
+            <span class="spacer"></span>
+            <select id="rv-event" aria-label="Post as">
+              <option value="COMMENT">Comment</option>
+              <option value="APPROVE">Approve</option>
+              <option value="REQUEST_CHANGES">Request changes</option>
+            </select>
+            <button type="button" class="btn" id="rv-submit">Post review</button>
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn" id="rv-fix">Fix with Claude</button>
+            <span class="hint inline">Claude edits and commits on the PR branch, then Hooty pushes it. Uses the review and file comments.</span>
+          </div>
+          <div class="console stream-output" id="rv-output" hidden></div>
+
+          <div class="section-label">Changed files <span class="comment-count" id="rv-comment-count"></span></div>
+          <div id="rv-files"></div>
+
+          <div class="merge-row">
+            <div>
+              <label for="rv-merge-method">Merge method</label>
+              <select id="rv-merge-method">
+                <option value="merge" selected>Merge commit</option>
+                <option value="squash">Squash</option>
+                <option value="rebase">Rebase</option>
+              </select>
+            </div>
+            <label class="check"><input type="checkbox" id="rv-delete-branch" checked> Delete branch</label>
+            <button type="button" class="btn btn-warn" id="rv-merge">Merge</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  </div>
   {% endif %}
 </div>
 
@@ -189,4 +271,5 @@
 
 <div class="toast" id="toast"></div>
 {% endblock %}
-{% block scripts %}{% if ready %}<script src="{{ url_for('static', filename='code.js') }}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if ready %}<script src="{{ url_for('static', filename='code.js') }}"></script>
+<script src="{{ url_for('static', filename='reviews.js') }}"></script>{% endif %}{% endblock %}
