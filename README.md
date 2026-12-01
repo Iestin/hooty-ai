@@ -37,7 +37,7 @@ Hooty AI analyzes the user's message *before* sending it to the model. If it det
 | `memory_store` | Save a fact/preference to persistent memory | Model calls directly via tool loop |
 | `memory_search` | Search stored memories by keyword | All memories auto-injected into context |
 | `memory_delete` | Remove a memory entry | Model calls directly via tool loop |
-| `python_execute` | Run Python in a sandboxed subprocess | Model calls directly via tool loop |
+| `python_execute` | Run Python in a restricted subprocess (**off by default**) | Model calls directly via tool loop |
 
 ### Smart Model Routing
 
@@ -170,8 +170,8 @@ Key settings:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `HOST` | `0.0.0.0` | Bind address |
-| `PORT` | `7840` | Server port |
+| `HOST` | `0.0.0.0` | Bind address (env: `HOOTY_HOST`) |
+| `PORT` | `7840` | Server port (env: `HOOTY_PORT`) |
 | `OLLAMA_BASE` | `http://localhost:11434` | Upstream Ollama URL (env: `OLLAMA_BASE`) |
 | `OLLAMA_TIMEOUT` | `300` | Request timeout in seconds |
 | `MAX_TOOL_ROUNDS` | `5` | Max tool-calling loop iterations |
@@ -203,6 +203,9 @@ search:
   enabled: true               # Master switch for all search/tool features
   auto_search: true           # Proactive search for non-tool-calling models
 
+python:
+  enabled: false              # Opt-in: lets models run Python (see Security)
+
 files:
   allowed_paths:              # Directories models can read (path validation enforced)
     - ~/Documents
@@ -216,8 +219,7 @@ Hooty AI uses Brave Search (free tier: 2000 queries/month) with DuckDuckGo as fa
 
 Set your Brave API key via any of:
 1. Environment variable: `BRAVE_API_KEY=your_key`
-2. File: `~/hooty-ai/data/brave_api_key.txt`
-3. File: `~/cove-chat/brave_api_key.txt` (shared with Cove Chat)
+2. File: `data/brave_api_key.txt`
 
 If no Brave key is set, DuckDuckGo is used automatically.
 
@@ -289,6 +291,10 @@ When routed through Hooty AI, downstream apps gain:
 
 ## Security
 
+### Network exposure
+
+Hooty AI listens on all network interfaces (`0.0.0.0`) so other devices on your LAN can use it. The API has no authentication (Ollama clients don't send credentials), and its tools can read files under `files.allowed_paths` and fetch URLs. On an untrusted network (e.g. public Wi-Fi), set `HOOTY_HOST=127.0.0.1` to accept only local connections.
+
 ### File access
 
 All file operations (`read_file`, `list_files`) are gated by path validation:
@@ -299,9 +305,9 @@ All file operations (`read_file`, `list_files`) are gated by path validation:
 
 By default, only `~/Documents`, `~/Desktop`, and `~/Downloads` are accessible.
 
-### Python sandbox
+### Python execution (opt-in)
 
-`python_execute` runs code in a restricted subprocess:
+`python_execute` is **disabled by default**. Enable it with `python.enabled: true` in `rules.yaml`. When enabled, it runs code in a restricted subprocess:
 
 | Protection | What it does |
 |------------|-------------|

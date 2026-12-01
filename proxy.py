@@ -107,11 +107,12 @@ def _tool_calling_loop(body: dict) -> Response:
     # Inject system prompt and tool defs
     messages = _inject_system_prompt(messages)
     body["messages"] = messages
-    body["tools"] = tools.TOOL_DEFS
+    tool_defs = tools.get_tool_defs()
+    body["tools"] = tool_defs
     body = _apply_model_defaults(body)
 
     # Track calls to detect duplicate loops
-    tool_names = {t["function"]["name"] for t in tools.TOOL_DEFS}
+    tool_names = {t["function"]["name"] for t in tool_defs}
     previous_calls: list[str] = []  # serialized call signatures
 
     # Tool loop: non-streaming calls to detect tool_calls
@@ -263,7 +264,8 @@ def _auto_enhance(body: dict) -> Response:
     profile = models.get(model_name) or {}
     ctx_len = profile.get("context_length", 8192)
     # Use at most 25% of context window for injected content
-    max_inject_chars = (ctx_len * 4) // 4  # ~25% of ctx in chars
+    # (ctx_len tokens * 4 chars/token * 25% == ctx_len chars)
+    max_inject_chars = ctx_len
     max_inject_chars = max(2000, min(max_inject_chars, 12000))
     if len(extra) > max_inject_chars:
         extra = extra[:max_inject_chars] + "\n\n[...context truncated to fit model window]"

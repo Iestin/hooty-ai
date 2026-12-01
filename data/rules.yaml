@@ -22,6 +22,9 @@ search:
   enabled: true
   auto_search: true  # proactive search for non-tool-calling models
 
+python:
+  enabled: false  # python_execute tool; opt-in, see README "Security"
+
 files:
   allowed_paths:
     - ~/Documents
