@@ -11,6 +11,7 @@ A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your loc
 | **Chat** | Conversations with any local model: streaming answers, visible tool use, image and file attachments, chat search |
 | **Code** | Turns a task into a reviewed pull request: Claude Code plans and reviews, local models draft in parallel (powered by Code Conductor) |
 | **Manage** | Models (capabilities detected from Ollama), system prompt, routing, memories, documents, and Code's accounts and prompts |
+| **Help** | Plain-language guide: what tools are, memory, documents, choosing a model (from your installed models), Code's options, privacy, troubleshooting |
 | **API** | Ollama-compatible, so any Ollama app can use Hooty's tools and memory just by changing its URL |
 
 ```

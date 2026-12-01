@@ -101,6 +101,11 @@ def home():
     return redirect(url_for("chat_app.page"))
 
 
+@api.route("/help")
+def help_page():
+    return render_template("help.html", section="help")
+
+
 @api.route("/manage")
 def manage():
     return render_template("manage.html", section="manage")

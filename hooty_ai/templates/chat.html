@@ -26,7 +26,7 @@
 
     {% if code_mode %}
     <div class="model-wrap project-wrap">
-      <div class="model-label">Project</div>
+      <div class="model-label">Account · Project</div>
       <div class="project-pickers">
         <select id="project-account" aria-label="Account"><option value="">Loading…</option></select>
         <select id="project-name" aria-label="Project"><option value="">Choose a project</option></select>
@@ -88,12 +88,14 @@
           <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           <span class="switch-label">Tools</span>
         </label>
+        <a class="tools-help" href="{{ url_for('api.help_page') }}#tools" target="_blank" title="What are tools?" aria-label="What are tools?">?</a>
         {% if code_mode %}
         <label class="tools-switch commands-switch" id="commands-switch">
           <input type="checkbox" id="commands-toggle" role="switch">
           <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           <span class="switch-label"><span class="label-long">Allow commands</span><span class="label-short">Cmds</span></span>
         </label>
+        <a class="tools-help" href="{{ url_for('api.help_page') }}#code-chat" target="_blank" title="What does Allow commands do?" aria-label="What does Allow commands do?">?</a>
         {% endif %}
         <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
         <button class="stop-btn" id="stop-btn">■ Stop</button>

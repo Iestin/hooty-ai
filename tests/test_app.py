@@ -58,3 +58,12 @@ def test_invalid_json_body(client):
 def test_delete_model(client, ollama):
     assert client.delete("/api/models/gemma3:12b").get_json() == {"ok": True}
     assert "gemma3:12b" not in ollama.models
+
+
+def test_help_page(client, anonymous):
+    page = client.get("/help")
+    assert page.status_code == 200
+    assert b'id="tools"' in page.data
+    assert b"Dry run" in page.data
+    assert b'id="code-chat"' in page.data and b'id="reviews"' in page.data
+    assert anonymous.get("/help").status_code == 302  # behind the login like other pages

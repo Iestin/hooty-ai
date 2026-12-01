@@ -14,6 +14,7 @@
   <a class="topnav-link {{ 'active' if section == 'code' }}" href="{{ url_for('code_app.page') }}">Code</a>
   <a class="topnav-link {{ 'active' if section == 'manage' }}" href="{{ url_for('api.manage') }}">Manage</a>
   <span class="topnav-spacer"></span>
+  <a class="topnav-link {{ 'active' if section == 'help' }}" href="{{ url_for('api.help_page') }}">Help</a>
   <form class="topnav-form" method="post" action="{{ url_for('auth.logout') }}">
     <button class="topnav-button" type="submit">Sign out</button>
   </form>
