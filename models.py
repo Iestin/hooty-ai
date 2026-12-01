@@ -1,4 +1,5 @@
 """Model registry — load/save profiles, sync with Ollama, capability queries."""
+
 from __future__ import annotations
 
 import json
@@ -32,6 +33,7 @@ def _default_profile(name: str) -> dict:
 
 # ── YAML persistence ────────────────────────────────────────────────
 
+
 def load_profiles() -> dict[str, dict]:
     """Load model profiles from models.yaml."""
     if not MODELS_YAML.exists():
@@ -52,6 +54,7 @@ def save_profiles(profiles: dict[str, dict]) -> None:
 
 
 # ── Ollama sync ─────────────────────────────────────────────────────
+
 
 def fetch_ollama_models() -> list[dict]:
     """Fetch installed models from Ollama's /api/tags."""
@@ -135,6 +138,7 @@ def init():
 
 # ── Query API ───────────────────────────────────────────────────────
 
+
 def get_all() -> dict[str, dict]:
     """Return all active model profiles (excludes removed)."""
     return {k: v for k, v in _models.items() if not v.get("_removed")}
@@ -150,8 +154,15 @@ def update(name: str, updates: dict) -> dict | None:
     if name not in _models:
         return None
 
-    allowed_keys = {"display_name", "capabilities", "context_length",
-                    "memory_gb", "use_cases", "parameters", "notes"}
+    allowed_keys = {
+        "display_name",
+        "capabilities",
+        "context_length",
+        "memory_gb",
+        "use_cases",
+        "parameters",
+        "notes",
+    }
     for key, value in updates.items():
         if key in allowed_keys:
             _models[name][key] = value
@@ -184,18 +195,18 @@ def delete(name: str) -> bool:
 def get_by_capability(capability: str) -> list[str]:
     """Return model names that have a given capability."""
     return [
-        name for name, profile in _models.items()
-        if not profile.get("_removed")
-        and capability in profile.get("capabilities", [])
+        name
+        for name, profile in _models.items()
+        if not profile.get("_removed") and capability in profile.get("capabilities", [])
     ]
 
 
 def get_by_use_case(use_case: str) -> list[str]:
     """Return model names tagged for a given use case."""
     return [
-        name for name, profile in _models.items()
-        if not profile.get("_removed")
-        and use_case in profile.get("use_cases", [])
+        name
+        for name, profile in _models.items()
+        if not profile.get("_removed") and use_case in profile.get("use_cases", [])
     ]
 
 

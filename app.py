@@ -3,6 +3,7 @@
 Flask app: API routes + dashboard at port 7840.
 Sits between projects (Cove Chat, Code Conductor) and Ollama.
 """
+
 from __future__ import annotations
 
 import logging
@@ -26,6 +27,7 @@ app = Flask(__name__)
 
 # ── Dashboard ────────────────────────────────────────────────────────
 
+
 @app.route("/")
 def dashboard():
     return render_template("index.html")
@@ -33,19 +35,23 @@ def dashboard():
 
 # ── Health ───────────────────────────────────────────────────────────
 
+
 @app.route("/api/health")
 def health():
     ollama_ok = bool(models.fetch_ollama_models())
     active = models.get_all()
-    return jsonify({
-        "status": "ok" if ollama_ok else "degraded",
-        "ollama": "connected" if ollama_ok else "unreachable",
-        "ollama_url": OLLAMA_BASE,
-        "models_count": len(active),
-    })
+    return jsonify(
+        {
+            "status": "ok" if ollama_ok else "degraded",
+            "ollama": "connected" if ollama_ok else "unreachable",
+            "ollama_url": OLLAMA_BASE,
+            "models_count": len(active),
+        }
+    )
 
 
 # ── Model Management ────────────────────────────────────────────────
+
 
 @app.route("/api/models")
 def api_models():
@@ -110,6 +116,7 @@ def api_models_sync():
 
 # ── Routing ──────────────────────────────────────────────────────────
 
+
 @app.route("/api/route")
 def api_route():
     task_type = request.args.get("task", None)
@@ -120,6 +127,7 @@ def api_route():
 
 
 # ── Rules ────────────────────────────────────────────────────────────
+
 
 @app.route("/api/rules")
 def api_rules_get():
@@ -134,6 +142,7 @@ def api_rules_update():
 
 
 # ── Proxy (Ollama-compatible) ────────────────────────────────────────
+
 
 @app.route("/api/chat", methods=["POST"])
 def api_chat():
@@ -159,6 +168,7 @@ def api_show():
 
 
 # ── Startup ──────────────────────────────────────────────────────────
+
 
 def init_app():
     """Initialize registries on startup."""

@@ -1,4 +1,5 @@
 """Smart model routing — pick the best model for a task type."""
+
 from __future__ import annotations
 
 import re
@@ -36,8 +37,7 @@ def detect_task_type(message: str, has_images: bool = False) -> str:
     return "chat"
 
 
-def route(task_type: str | None = None, message: str = "",
-          has_images: bool = False) -> dict:
+def route(task_type: str | None = None, message: str = "", has_images: bool = False) -> dict:
     """
     Return the best model for a task.
 
