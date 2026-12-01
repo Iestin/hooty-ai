@@ -1,7 +1,7 @@
 """hooty-ai — Centralized Model Management Service.
 
 Flask app: API routes + dashboard at port 7840.
-Sits between projects (Cove Chat, Code Conductor) and Ollama.
+Sits between Ollama clients (chat UIs, Code Conductor, etc.) and Ollama.
 """
 
 from __future__ import annotations

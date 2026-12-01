@@ -4,8 +4,10 @@
 
 Centralized AI model management service for local LLMs. Sits between your apps and [Ollama](https://ollama.com), adding tool execution, web search, persistent memory, smart routing, and system prompt injection — so every model becomes more capable regardless of its native features.
 
+![Hooty AI dashboard showing installed models with their capabilities](docs/dashboard.png)
+
 ```
-Your Apps (Cove Chat, Code Conductor, etc.)
+Your Apps (chat UIs, Code Conductor, etc.)
         |
         v
    Hooty AI                   <-- system prompts, tools, routing, memory
@@ -135,19 +137,23 @@ hooty-ai/
 - [Ollama](https://ollama.com) installed and running
 - At least one model pulled (`ollama pull qwen3:8b`)
 
-### Quick start
+### Quick start (macOS service)
 
 ```bash
-cd ~/hooty-ai
+git clone https://github.com/Iestin/hooty-ai.git
+cd hooty-ai
 ./install.sh
 ```
 
-This creates a Python venv, installs dependencies, and registers a macOS LaunchAgent that auto-starts on login.
+This creates a Python venv, installs the package, and registers a macOS LaunchAgent that starts Hooty AI on login.
 
-### Manual start
+### Manual start (any OS)
 
 ```bash
-cd ~/hooty-ai
+git clone https://github.com/Iestin/hooty-ai.git
+cd hooty-ai
+python3 -m venv .venv
+.venv/bin/pip install -e .
 .venv/bin/python app.py
 ```
 
@@ -155,7 +161,7 @@ The server starts on the port defined in `config.py` (default: `7840`).
 
 ### Dependencies
 
-Installed automatically by `install.sh`:
+Declared in `pyproject.toml`:
 
 | Package | Purpose |
 |---------|---------|
@@ -282,7 +288,7 @@ For example, if Hooty AI runs on port 7840:
 export OLLAMA_BASE=http://localhost:7840
 ```
 
-Both [Cove Chat](https://github.com/Iestin/cove-chat) and [Code Conductor](https://github.com/Iestin/code-conductor) support this environment variable and default to standard Ollama (`localhost:11434`) when it's not set.
+[Code Conductor](https://github.com/Iestin/code-conductor) supports this environment variable and defaults to standard Ollama (`localhost:11434`) when it's not set.
 
 When routed through Hooty AI, downstream apps gain:
 1. System prompt injection (date awareness, user preferences)
@@ -341,8 +347,8 @@ Access the web dashboard at the configured port (default `http://localhost:7840`
 ## Service Management (macOS)
 
 ```bash
-# View logs
-tail -f ~/hooty-ai/hooty-ai.log
+# View logs (run from the repo folder)
+tail -f hooty-ai.log
 
 # Stop the service
 launchctl bootout gui/$(id -u)/com.hooty.ai
@@ -351,5 +357,21 @@ launchctl bootout gui/$(id -u)/com.hooty.ai
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.hooty.ai.plist
 
 # Manual run (foreground)
-cd ~/hooty-ai && .venv/bin/python app.py
+.venv/bin/python app.py
 ```
+
+## Development
+
+```bash
+.venv/bin/pip install -e '.[dev]'   # adds pytest and ruff
+
+.venv/bin/pytest                    # run the test suite (no Ollama needed)
+.venv/bin/ruff check .              # lint
+.venv/bin/ruff format .             # format
+```
+
+Tests use a fake Ollama and a temporary data directory (`HOOTY_DATA_DIR`), so they never touch your real models, rules, or memories. CI runs lint, format checks, and tests on Python 3.10 and 3.14 for every push.
+
+## License
+
+[MIT](LICENSE)
