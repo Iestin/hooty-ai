@@ -101,6 +101,14 @@ def _known_account(account: str) -> bool:
     return is_name(account) and account in list_accounts(service().projects_dir)
 
 
+def code_project_dir(account: str, project: str) -> Path | None:
+    """The folder of an existing project, or None if the names or folder aren't valid."""
+    if not (_known_account(account) and is_name(project)):
+        return None
+    project_dir = service().projects_dir / account / project
+    return project_dir if project_dir.is_dir() else None
+
+
 @code_app.route("/")
 def page():
     checks = requirements.check()
@@ -112,6 +120,12 @@ def page():
         ready=ready,
         projects_dir=str(service().projects_dir),
     )
+
+
+@code_app.route("/chat")
+def chat_page():
+    """Code's Chat tab: the Chat app's page in project mode (project chats and tools)."""
+    return render_template("chat.html", section="code", code_mode=True)
 
 
 @code_app.route("/api/requirements")
