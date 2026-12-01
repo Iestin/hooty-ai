@@ -328,6 +328,10 @@ select:focus { border-color: var(--accent); }
 }
 
 /* Markdown rendering */
+/* Rendered Markdown is real HTML, so newlines in it must not show as line breaks
+   (plain text and streaming tokens keep pre-wrap from .msg-content). */
+.msg-content .markdown { white-space: normal; }
+.msg-content .markdown li > p { margin: 0; }
 .msg-content p { margin: 0 0 0.75em 0; }
 .msg-content p:last-child { margin-bottom: 0; }
 .msg-content h1,.msg-content h2,.msg-content h3 {

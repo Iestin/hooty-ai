@@ -285,13 +285,18 @@ def _reply(chat: dict, generate_title: bool) -> Response:
 
     def events() -> Iterator[str]:
         answer = ""
+        tools_used: list[dict] = []  # saved with the answer so reopened chats show them
         try:
             for event in browser_events(chunks):
                 answer += event.get("token", "")
+                if "tool_call" in event:
+                    tools_used.append({"name": event["tool_call"]["name"], "result": ""})
                 if "tool_result" in event:  # the page shows a preview, not the whole result
                     result = event["tool_result"]["result"]
                     preview = result[:300] + ("…" if len(result) > 300 else "")
                     event["tool_result"]["result"] = preview
+                    if tools_used:
+                        tools_used[-1]["result"] = preview
                 yield f"data: {json.dumps(event)}\n\n"
         except OllamaError as e:
             answer += f"\n\n[Error: {e.message}]"
@@ -303,6 +308,7 @@ def _reply(chat: dict, generate_title: bool) -> Response:
                     {
                         "role": "assistant",
                         "content": answer,
+                        "tools": tools_used,
                         "images": [],
                         "file_names": [],
                         "ts": datetime.now().astimezone().isoformat(),

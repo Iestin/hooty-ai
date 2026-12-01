@@ -68,6 +68,8 @@ def test_shows_tool_activity(client, ollama, chat_id):
     assert evts[0] == {"tool_call": {"name": "calculate", "args": {"expression": "6*7"}}}
     assert evts[1]["tool_result"]["result"] == "6*7 = 42"
     assert text_of(evts) == "42"
+    saved = client.get(f"/chat/api/chats/{chat_id}").get_json()["messages"][-1]
+    assert saved["tools"] == [{"name": "calculate", "result": "6*7 = 42"}]
 
 
 def test_tools_toggle_off(client, ollama, chat_id):

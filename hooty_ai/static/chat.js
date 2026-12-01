@@ -45,146 +45,43 @@ const lightbox         = document.getElementById('lightbox');
 const lightboxImg      = document.getElementById('lightbox-img');
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
+/**
+ * Markdown -> safe HTML. marked does the parsing and DOMPurify strips anything a model
+ * could use to run code in the page. Thinking blocks and code copy buttons are added
+ * afterwards, as our own trusted markup.
+ */
 function renderMarkdown(text) {
-  function escHtml(s) {
-    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  }
-
-  // Handle <think> blocks — extract and render separately
-  let thinkBlocks = [];
-  text = text.replace(/<think>([\s\S]*?)<\/think>/g, (match, content) => {
-    const idx = thinkBlocks.length;
+  const thinkBlocks = [];
+  text = text.replace(/<think>([\s\S]*?)(?:<\/think>|$)/g, (_, content) => {
     thinkBlocks.push(content.trim());
-    return `\n%%THINK_BLOCK_${idx}%%\n`;  // own line, so the renderer below recognises it
+    return `\n\nHOOTYTHINK${thinkBlocks.length - 1}\n\n`;
   });
 
-  text = text.replace(/\n{3,}/g, '\n\n').trim();  // tool rounds can leave runs of blank lines
-  let html = '';
-  const lines = text.split('\n');
-  let i = 0;
-  let inCode = false, codeLang = '', codeLines = [];
-  let inTable = false, tableRows = [];
+  const container = document.createElement('div');
+  container.innerHTML = DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }));
 
-  function flushTable() {
-    if (!tableRows.length) return;
-    let t = '<table>';
-    tableRows.forEach((row, ri) => {
-      const cells = row.split('|').map(c => c.trim()).filter((c,ci,arr) => ci > 0 && ci < arr.length - 1);
-      if (ri === 0) {
-        t += '<tr>' + cells.map(c => `<th>${inlineRender(c)}</th>`).join('') + '</tr>';
-      } else if (ri === 1 && /^[\s|:-]+$/.test(row)) {
-        // separator row
-      } else {
-        t += '<tr>' + cells.map(c => `<td>${inlineRender(c)}</td>`).join('') + '</tr>';
-      }
-    });
-    t += '</table>';
-    html += t;
-    tableRows = [];
-    inTable = false;
-  }
+  container.querySelectorAll('p').forEach(p => {
+    const match = p.textContent.trim().match(/^HOOTYTHINK(\d+)$/);
+    if (!match) return;
+    const thought = thinkBlocks[Number(match[1])];
+    if (!thought) { p.remove(); return; }  // models sometimes emit an empty think block
+    const id = `think-${Date.now()}-${match[1]}`;
+    p.outerHTML = `<div class="think-block">
+      <button class="think-toggle" onclick="toggleThink('${id}')">Thinking...</button>
+      <div class="think-content" id="${id}">${escText(thought)}</div>
+    </div>`;
+  });
 
-  function inlineRender(s) {
-    return escHtml(s)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  }
+  container.querySelectorAll('pre').forEach(pre => {
+    const wrap = document.createElement('div');
+    wrap.className = 'code-wrap';
+    pre.replaceWith(wrap);
+    wrap.appendChild(pre);
+    wrap.insertAdjacentHTML('beforeend', '<button class="copy-code-btn" onclick="copyCode(this)">copy</button>');
+  });
 
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Fenced code block
-    if (!inCode && /^```/.test(line)) {
-      if (inTable) flushTable();
-      codeLang = line.slice(3).trim();
-      codeLines = [];
-      inCode = true;
-      i++; continue;
-    }
-    if (inCode) {
-      if (/^```/.test(line)) {
-        const escaped = codeLines.map(escHtml).join('\n');
-        html += `<div class="code-wrap"><pre><code>${escaped}</code></pre><button class="copy-code-btn" onclick="copyCode(this)">copy</button></div>`;
-        inCode = false; codeLines = [];
-      } else {
-        codeLines.push(line);
-      }
-      i++; continue;
-    }
-
-    // Table
-    if (/^\|/.test(line)) {
-      if (!inTable) inTable = true;
-      tableRows.push(line);
-      i++; continue;
-    } else if (inTable) {
-      flushTable();
-    }
-
-    // Think block placeholder
-    const thinkMatch = line.match(/^%%THINK_BLOCK_(\d+)%%$/);
-    if (thinkMatch) {
-      const idx = parseInt(thinkMatch[1]);
-      const thinkText = thinkBlocks[idx] || '';
-      const thinkId = 'think-' + Date.now() + '-' + idx;
-      html += `<div class="think-block">
-        <button class="think-toggle" onclick="toggleThink('${thinkId}')">Thinking...</button>
-        <div class="think-content" id="${thinkId}">${escHtml(thinkText)}</div>
-      </div>`;
-      i++; continue;
-    }
-
-    // Headings
-    const hm = line.match(/^(#{1,3})\s+(.+)/);
-    if (hm) { html += `<h${hm[1].length}>${inlineRender(hm[2])}</h${hm[1].length}>`; i++; continue; }
-
-    // HR
-    if (/^[-*_]{3,}$/.test(line.trim())) { html += '<hr>'; i++; continue; }
-
-    // Blockquote
-    if (/^>\s/.test(line)) {
-      const bqContent = line.slice(2);
-      html += `<blockquote>${inlineRender(bqContent)}</blockquote>`; i++; continue;
-    }
-
-    // Unordered list
-    if (/^[-*+]\s/.test(line)) {
-      let items = '';
-      while (i < lines.length && /^[-*+]\s/.test(lines[i])) {
-        items += `<li>${inlineRender(lines[i].slice(2))}</li>`;
-        i++;
-      }
-      html += `<ul>${items}</ul>`; continue;
-    }
-
-    // Ordered list
-    if (/^\d+\.\s/.test(line)) {
-      let items = '';
-      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
-        items += `<li>${inlineRender(lines[i].replace(/^\d+\.\s/, ''))}</li>`;
-        i++;
-      }
-      html += `<ol>${items}</ol>`; continue;
-    }
-
-    // Blank line
-    if (line.trim() === '') { html += '<br>'; i++; continue; }
-
-    // Paragraph
-    html += `<p>${inlineRender(line)}</p>`;
-    i++;
-  }
-
-  if (inCode) {
-    const escaped = codeLines.map(escHtml).join('\n');
-    html += `<div class="code-wrap"><pre><code>${escaped}</code></pre><button class="copy-code-btn" onclick="copyCode(this)">copy</button></div>`;
-  }
-  if (inTable) flushTable();
-
-  return html;
+  container.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+  return `<div class="markdown">${container.innerHTML}</div>`;
 }
 
 function copyCode(btn) {
@@ -377,13 +274,14 @@ function renderMessages(messages) {
     appendMessageRow(m.role, m.display_content ?? m.content, {
       images:      displayImages,
       fileNames:   m.file_names || [],
+      tools:       m.tools || [],
     });
   });
   scrollToBottom();
 }
 
 function appendMessageRow(role, content, opts = {}) {
-  const { images = [], fileNames = [], streaming = false } = opts;
+  const { images = [], fileNames = [], streaming = false, tools = [] } = opts;
 
   const div = document.createElement('div');
   div.className = `msg-row ${role}`;
@@ -409,7 +307,7 @@ function appendMessageRow(role, content, opts = {}) {
   div.innerHTML = `
     <div class="msg-role">${role === 'user' ? 'You' : 'Assistant'}</div>
     ${imagesHtml}${filesHtml}
-    <div class="tool-status" style="display:none"></div>
+    <div class="tool-status" style="${tools.length ? '' : 'display:none'}">${tools.map(savedToolHtml).join('')}</div>
     <div class="msg-content">${role === 'assistant' && !streaming
       ? renderMarkdown(content)
       : escText(content)
@@ -421,6 +319,17 @@ function appendMessageRow(role, content, opts = {}) {
     toolStatusEl: div.querySelector('.tool-status'),
     rowEl: div,
   };
+}
+
+/** A finished tool step, as shown when reopening a saved chat. */
+function savedToolHtml(tool, i) {
+  const label = TOOL_LABELS[tool.name] || tool.name;
+  const resultId = `saved-result-${Date.now()}-${i}`;
+  return `<div class="tool-status-item done"><div class="tool-spinner"></div><span>${escText(label)}...</span></div>` +
+    (tool.result ? `<div class="tool-result-wrap">
+      <button class="tool-result-toggle" onclick="toggleToolResult('${resultId}')">Show result</button>
+      <div class="tool-result-content" id="${resultId}">${escText(tool.result)}</div>
+    </div>` : '');
 }
 
 function scrollToBottom() {
