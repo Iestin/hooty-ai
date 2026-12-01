@@ -12,10 +12,18 @@ def test_health_degraded_when_ollama_down(client, ollama):
     assert client.get("/api/health").get_json()["status"] == "degraded"
 
 
-def test_dashboard_renders(client):
+def test_home_opens_chat(client):
     response = client.get("/")
-    assert response.status_code == 200
-    assert b"static/app.js" in response.data
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/chat/")
+
+
+def test_pages_render_with_nav(client):
+    for path, script in [("/manage", b"static/manage.js"), ("/chat/", b"static/chat.js")]:
+        response = client.get(path)
+        assert response.status_code == 200
+        assert script in response.data
+        assert b'class="topnav"' in response.data
 
 
 def test_unknown_model_returns_404(client):

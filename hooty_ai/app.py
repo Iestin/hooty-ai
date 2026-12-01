@@ -4,10 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from flask import Blueprint, Flask, Response, current_app, jsonify, render_template, request
+from flask import (
+    Blueprint,
+    Flask,
+    Response,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 
 from . import router
 from .chat import ChatService, error_response
+from .chat_app import ChatStore, chat_app
 from .knowledge import KnowledgeBase, KnowledgeError
 from .ollama import OllamaClient, OllamaError
 from .registry import ModelRegistry
@@ -40,7 +51,9 @@ def create_app(settings: Settings | None = None, client: OllamaClient | None = N
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.extensions["hooty"] = Hooty(settings, client, registry, toolbox, chat)
+    app.extensions["hooty_chats"] = ChatStore(settings.data_dir / "chats")
     app.register_blueprint(api)
+    app.register_blueprint(chat_app)
     return app
 
 
@@ -79,8 +92,13 @@ def _ollama_error(e: OllamaError) -> Response:
 
 
 @api.route("/")
-def dashboard():
-    return render_template("index.html")
+def home():
+    return redirect(url_for("chat_app.page"))
+
+
+@api.route("/manage")
+def manage():
+    return render_template("manage.html", section="manage")
 
 
 @api.route("/api/health")
