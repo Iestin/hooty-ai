@@ -452,9 +452,42 @@ document.getElementById('clone-btn').addEventListener('click', async () => {
   if (ok) afterProjectAdded(account);
 });
 
+// ── Sub-tabs (Jobs | Reviews), linkable as /code#reviews ──
+
+const TABS = ['jobs', 'reviews'];
+let currentTab = 'jobs';
+
+function showTab(name, updateHash = true) {
+  currentTab = name;
+  document.querySelectorAll('.code-tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === name);
+    b.setAttribute('aria-selected', b.dataset.tab === name);
+  });
+  document.querySelectorAll('.code-tab').forEach(t => { t.hidden = t.id !== 'tab-' + name; });
+  if (updateHash) {
+    const hash = name === 'jobs' ? (currentJobId ? '#' + currentJobId : '') : '#' + name;
+    history.replaceState(null, '', location.pathname + hash);
+  }
+  document.dispatchEvent(new CustomEvent('code-tab', {detail: name}));
+}
+
+document.querySelectorAll('.code-tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// Any other hash is a job id (the Jobs tab's own links).
+function followHash() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (TABS.includes(hash)) {
+    showTab(hash, false);
+  } else {
+    showTab('jobs', false);
+    if (hash && hash !== currentJobId) openJob(hash);
+  }
+}
+
 // ── Start ──
 
-initForm();
-if (location.hash.length > 1) openJob(location.hash.slice(1));
-else loadJobs();
-setInterval(() => { if (!currentJobId) loadJobs(); }, 5000);
+const codeReady = initForm();
+followHash();
+window.addEventListener('hashchange', followHash);
+if (!currentJobId) loadJobs();
+setInterval(() => { if (!currentJobId && currentTab === 'jobs') loadJobs(); }, 5000);

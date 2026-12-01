@@ -417,3 +417,11 @@ def test_stream_claude_times_out_and_kills(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "find_bin", lambda name: str(script))
     items = list(claude.stream_claude("hi", tmp_path, "personal", timeout=1, heartbeat=0.2))
     assert items[-1] == 124
+
+
+def test_code_page_has_jobs_and_reviews_tabs(client, projects, installed):
+    page = client.get("/code/").get_data(as_text=True)
+    assert 'data-tab="jobs"' in page and 'data-tab="reviews"' in page
+    assert 'data-tab="chat"' not in page
+    assert "static/reviews.js" in page
+    assert '<option value="merge" selected>Merge commit</option>' in page
