@@ -59,7 +59,7 @@ def _defaults() -> dict:
             "tool_calling": ["qwen3"],
             "thinking": ["qwen3"],
             "vision": ["qwen2.5vl"],
-        },
+        },        "python": {"enabled": False},
     }
 
 
@@ -67,9 +67,10 @@ def build_system_prompt(extra: str = "") -> str:
     """Build the system prompt with date/day placeholders filled in."""
     now = datetime.now()
     template = _rules.get("system_instructions", "")
-    prompt = template.format(
-        date=now.strftime("%Y-%m-%d"),
-        day_of_week=now.strftime("%A"),
+    # str.replace, not str.format: user prompts may contain other braces (e.g. JSON).
+    prompt = (
+        template.replace("{date}", now.strftime("%Y-%m-%d"))
+        .replace("{day_of_week}", now.strftime("%A"))
     )
 
     user_name = _rules.get("user", {}).get("name", "")

@@ -704,6 +704,18 @@ def python_execute(code: str) -> str:
             pass
 
 
+def python_enabled() -> bool:
+    """Whether the opt-in python_execute tool is turned on in rules.yaml."""
+    return bool(rules.get().get("python", {}).get("enabled", False))
+
+
+def get_tool_defs() -> list[dict]:
+    """Return the tool definitions to offer the model, minus any disabled tools."""
+    if python_enabled():
+        return TOOL_DEFS
+    return [t for t in TOOL_DEFS if t["function"]["name"] != "python_execute"]
+
+
 def execute_tool(name: str, args: dict) -> str:
     """Dispatch a tool call by name. Returns the result string."""
     if name == "web_search":
@@ -737,6 +749,8 @@ def execute_tool(name: str, args: dict) -> str:
     if name == "memory_delete":
         return memory_delete(key=args.get("key", ""))
     if name == "python_execute":
+        if not python_enabled():
+            return "[python_execute is disabled. Set python.enabled: true in rules.yaml to allow it.]"
         return python_execute(code=args.get("code", ""))
     return f"[Unknown tool: {name}]"
 
