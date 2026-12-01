@@ -27,6 +27,15 @@ MIN_CONTEXT_CHARS = 2000
 MAX_CONTEXT_CHARS = 12000
 
 
+class ChatRequestError(Exception):
+    """A chat request that can't be served (reported before any streaming starts)."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
 def error_response(message: str, status: int = 400) -> Response:
     return Response(json.dumps({"error": message}), status=status, mimetype="application/json")
 
@@ -47,20 +56,34 @@ class ChatService:
     # ── /api/chat ─────────────────────────────────────────────────────
 
     def chat(self, body: dict) -> Response:
+        try:
+            chunks = self.stream(body)
+        except ChatRequestError as e:
+            return error_response(e.message, e.status)
+        return self._respond(chunks, stream=body.get("stream", True))
+
+    def stream(self, body: dict, events: bool = False, use_tools: bool = True) -> Iterator[dict]:
+        """Validate a chat request and return its stream of Ollama chunks.
+
+        Raises ChatRequestError right away for bad requests. With ``events=True``, the
+        stream also carries ``{"hooty_event": {...}}`` items announcing tool calls and
+        results, for Hooty's own Chat app; Ollama API clients never see them.
+        ``use_tools=False`` turns tools and context injection off for this request.
+        """
         messages = body.get("messages")
         if not isinstance(messages, list):
-            return error_response("'messages' must be a list")
+            raise ChatRequestError("'messages' must be a list")
         model = body.get("model", "")
         profile = self.registry.get(model) if model else None
         capabilities = profile["capabilities"] if profile else []
 
         if profile and _has_images(messages) and "vision" not in capabilities:
             vision = ", ".join(self.registry.with_capability("vision")) or "none installed"
-            return error_response(
+            raise ChatRequestError(
                 f"Model '{model}' does not support images. Vision models: {vision}"
             )
 
-        tools_on = self.settings.get("tools", "enabled")
+        tools_on = use_tools and self.settings.get("tools", "enabled")
         # If the client sent its own tools, it runs them itself: pass them through untouched.
         client_has_tools = bool(body.get("tools"))
         use_our_tools = tools_on and not client_has_tools and "tool_calling" in capabilities
@@ -82,12 +105,10 @@ class ChatService:
         request = _apply_model_defaults(request, profile)
 
         if use_our_tools:
-            chunks = self._tool_rounds(request)
-        else:
-            chunks = self.client.stream_json("/api/chat", request)
-        return self._respond(chunks, stream=body.get("stream", True))
+            return self._tool_rounds(request, events)
+        return self.client.stream_json("/api/chat", request)
 
-    def _tool_rounds(self, request: dict) -> Iterator[dict]:
+    def _tool_rounds(self, request: dict, events: bool = False) -> Iterator[dict]:
         """Let the model call tools, streaming its text to the client as it goes.
 
         Each round streams one model reply. Text is forwarded immediately. If the reply
@@ -130,7 +151,11 @@ class ChatService:
                     force_answer = True
                 else:
                     seen_calls.add(signature)
+                    if events:
+                        yield {"hooty_event": {"tool_call": {"name": name, "args": args}}}
                     result = self.toolbox.run(name, args)
+                    if events:
+                        yield {"hooty_event": {"tool_result": {"name": name, "result": result}}}
                 messages.append({"role": "tool", "tool_name": name, "content": result})
 
     # ── /api/generate ─────────────────────────────────────────────────
