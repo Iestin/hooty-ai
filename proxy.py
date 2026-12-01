@@ -1,23 +1,25 @@
 """Ollama proxy — forward requests with system prompt injection, web search, and tool calling."""
+
 from __future__ import annotations
 
 import json
 import logging
 import os
-import urllib.request
 import urllib.error
+import urllib.request
 
 from flask import Response
 
 import models
 import rules
 import tools
-from config import OLLAMA_BASE, OLLAMA_TIMEOUT, MAX_TOOL_ROUNDS
+from config import MAX_TOOL_ROUNDS, OLLAMA_BASE, OLLAMA_TIMEOUT
 
 log = logging.getLogger(__name__)
 
 
 # ── System prompt helpers ─────────────────────────────────────────
+
 
 def _inject_system_prompt(messages: list[dict], extra: str = "") -> list[dict]:
     """Prepend/replace the system message with hooty-ai's global system prompt."""
@@ -33,7 +35,7 @@ def _inject_system_prompt(messages: list[dict], extra: str = "") -> list[dict]:
             "content": f"{system_prompt}\n\n{existing}",
         }
     else:
-        messages = [{"role": "system", "content": system_prompt}] + list(messages)
+        messages = [{"role": "system", "content": system_prompt}, *list(messages)]
 
     return messages
 
@@ -65,13 +67,13 @@ def _validate_capability(model_name: str, messages: list[dict]) -> str | None:
     capabilities = profile.get("capabilities", [])
 
     for msg in messages:
-        if isinstance(msg.get("images"), list) and msg["images"]:
-            if "vision" not in capabilities:
-                return (
-                    f"Model '{model_name}' does not support vision. "
-                    f"Try a vision-capable model like: "
-                    f"{', '.join(models.get_by_capability('vision')) or 'none available'}"
-                )
+        has_images = isinstance(msg.get("images"), list) and msg["images"]
+        if has_images and "vision" not in capabilities:
+            return (
+                f"Model '{model_name}' does not support vision. "
+                f"Try a vision-capable model like: "
+                f"{', '.join(models.get_by_capability('vision')) or 'none available'}"
+            )
     return None
 
 
@@ -94,6 +96,7 @@ def _is_search_enabled() -> bool:
 
 # ── Tool-calling loop (for models with tool_calling capability) ───
 
+
 def _tool_calling_loop(body: dict) -> Response:
     """
     Non-streaming tool loop for tool-calling models.
@@ -107,11 +110,12 @@ def _tool_calling_loop(body: dict) -> Response:
     # Inject system prompt and tool defs
     messages = _inject_system_prompt(messages)
     body["messages"] = messages
-    body["tools"] = tools.TOOL_DEFS
+    tool_defs = tools.get_tool_defs()
+    body["tools"] = tool_defs
     body = _apply_model_defaults(body)
 
     # Track calls to detect duplicate loops
-    tool_names = {t["function"]["name"] for t in tools.TOOL_DEFS}
+    tool_names = {t["function"]["name"] for t in tool_defs}
     previous_calls: list[str] = []  # serialized call signatures
 
     # Tool loop: non-streaming calls to detect tool_calls
@@ -158,20 +162,24 @@ def _tool_calling_loop(body: dict) -> Response:
             # Validate tool name exists
             if tool_name not in tool_names:
                 log.warning("Hallucinated tool: %s", tool_name)
-                body["messages"].append({
-                    "role": "tool",
-                    "content": f"Error: tool '{tool_name}' does not exist. "
-                               f"Available tools: {', '.join(sorted(tool_names))}",
-                })
+                body["messages"].append(
+                    {
+                        "role": "tool",
+                        "content": f"Error: tool '{tool_name}' does not exist. "
+                        f"Available tools: {', '.join(sorted(tool_names))}",
+                    }
+                )
                 continue
 
             log.info("Executing tool: %s(%s)", tool_name, json.dumps(tool_args))
             tool_result = tools.execute_tool(tool_name, tool_args)
 
-            body["messages"].append({
-                "role": "tool",
-                "content": tool_result,
-            })
+            body["messages"].append(
+                {
+                    "role": "tool",
+                    "content": tool_result,
+                }
+            )
 
     # Max rounds exhausted — do a final streaming call without tools
     log.info("Tool loop max rounds reached, final call for %s", model_name)
@@ -182,6 +190,7 @@ def _tool_calling_loop(body: dict) -> Response:
 
 
 # ── Auto-enhance (for non-tool-calling models) ───────────────────
+
 
 def _auto_enhance(body: dict) -> Response:
     """
@@ -196,9 +205,7 @@ def _auto_enhance(body: dict) -> Response:
 
     # Always inject current datetime for context
     datetime_info = tools.get_current_datetime()
-    extra_context_parts.append(
-        f"Current date/time information: {datetime_info}"
-    )
+    extra_context_parts.append(f"Current date/time information: {datetime_info}")
 
     # Inject stored memories if any exist
     memories = tools.memory_get_all()
@@ -251,9 +258,7 @@ def _auto_enhance(body: dict) -> Response:
                 file_content = tools.list_files(fp)
             else:
                 file_content = tools.read_file(fp, max_chars=3000)
-            extra_context_parts.append(
-                f"\n--- Local file ---\n{file_content}\n--- End file ---"
-            )
+            extra_context_parts.append(f"\n--- Local file ---\n{file_content}\n--- End file ---")
 
     extra = "\n\n".join(extra_context_parts)
 
@@ -263,7 +268,8 @@ def _auto_enhance(body: dict) -> Response:
     profile = models.get(model_name) or {}
     ctx_len = profile.get("context_length", 8192)
     # Use at most 25% of context window for injected content
-    max_inject_chars = (ctx_len * 4) // 4  # ~25% of ctx in chars
+    # (ctx_len tokens * 4 chars/token * 25% == ctx_len chars)
+    max_inject_chars = ctx_len
     max_inject_chars = max(2000, min(max_inject_chars, 12000))
     if len(extra) > max_inject_chars:
         extra = extra[:max_inject_chars] + "\n\n[...context truncated to fit model window]"
@@ -276,6 +282,7 @@ def _auto_enhance(body: dict) -> Response:
 
 
 # ── Main proxy entry points ──────────────────────────────────────
+
 
 def proxy_chat(body: dict) -> Response:
     """
@@ -344,8 +351,10 @@ def proxy_pull(body: dict) -> Response:
 
 # ── Ollama communication ─────────────────────────────────────────
 
+
 class OllamaError(Exception):
     """Wraps an error from Ollama into a Flask Response."""
+
     def __init__(self, message: str, status: int = 502):
         super().__init__(message)
         self.status = status
@@ -378,11 +387,12 @@ def _call_ollama_json(path: str, body: dict) -> dict:
         return json.loads(data)
     except urllib.error.HTTPError as e:
         error_body = e.read().decode() if e.fp else str(e)
-        raise OllamaError(error_body, status=e.code)
+        raise OllamaError(error_body, status=e.code) from e
     except urllib.error.URLError as e:
-        raise OllamaError(f"Cannot reach Ollama: {e.reason}", status=502)
+        raise OllamaError(f"Cannot reach Ollama: {e.reason}", status=502) from e
     except Exception as e:
-        raise OllamaError(f"Proxy error: {str(e)}", status=500)
+        log.exception("Unexpected error calling Ollama %s", path)
+        raise OllamaError(f"Proxy error: {e!s}", status=500) from e
 
 
 def _forward_to_ollama(
@@ -411,6 +421,7 @@ def _forward_to_ollama(
         resp = urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT)
 
         if stream and method == "POST":
+
             def generate():
                 try:
                     while True:
@@ -443,5 +454,6 @@ def _forward_to_ollama(
         error_body = json.dumps({"error": f"Cannot reach Ollama: {e.reason}"})
         return Response(error_body, status=502, content_type="application/json")
     except Exception as e:
-        error_body = json.dumps({"error": f"Proxy error: {str(e)}"})
+        log.exception("Unexpected error forwarding to Ollama %s", path)
+        error_body = json.dumps({"error": f"Proxy error: {e!s}"})
         return Response(error_body, status=500, content_type="application/json")

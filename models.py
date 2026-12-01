@@ -1,14 +1,14 @@
 """Model registry — load/save profiles, sync with Ollama, capability queries."""
+
 from __future__ import annotations
 
-import copy
+import json
 import logging
 import urllib.request
-import json
 
 import yaml
 
-from config import MODELS_YAML, OLLAMA_BASE, DEFAULT_CAPABILITIES, DEFAULT_CONTEXT_LENGTH
+from config import DEFAULT_CAPABILITIES, DEFAULT_CONTEXT_LENGTH, MODELS_YAML, OLLAMA_BASE
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ def _default_profile(name: str) -> dict:
 
 # ── YAML persistence ────────────────────────────────────────────────
 
+
 def load_profiles() -> dict[str, dict]:
     """Load model profiles from models.yaml."""
     if not MODELS_YAML.exists():
@@ -40,7 +41,7 @@ def load_profiles() -> dict[str, dict]:
     try:
         data = yaml.safe_load(MODELS_YAML.read_text()) or {}
         return data.get("models", {})
-    except Exception as e:
+    except (yaml.YAMLError, OSError) as e:
         log.warning("Failed to load models.yaml: %s", e)
         return {}
 
@@ -54,6 +55,7 @@ def save_profiles(profiles: dict[str, dict]) -> None:
 
 # ── Ollama sync ─────────────────────────────────────────────────────
 
+
 def fetch_ollama_models() -> list[dict]:
     """Fetch installed models from Ollama's /api/tags."""
     try:
@@ -61,7 +63,7 @@ def fetch_ollama_models() -> list[dict]:
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read())
         return data.get("models", [])
-    except Exception as e:
+    except (OSError, ValueError) as e:  # URLError is an OSError; bad JSON is a ValueError
         log.warning("Cannot reach Ollama: %s", e)
         return []
 
@@ -73,7 +75,8 @@ def fetch_running_models() -> list[dict]:
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read())
         return data.get("models", [])
-    except Exception:
+    except (OSError, ValueError) as e:
+        log.warning("Cannot fetch running models: %s", e)
         return []
 
 
@@ -135,6 +138,7 @@ def init():
 
 # ── Query API ───────────────────────────────────────────────────────
 
+
 def get_all() -> dict[str, dict]:
     """Return all active model profiles (excludes removed)."""
     return {k: v for k, v in _models.items() if not v.get("_removed")}
@@ -150,8 +154,15 @@ def update(name: str, updates: dict) -> dict | None:
     if name not in _models:
         return None
 
-    allowed_keys = {"display_name", "capabilities", "context_length",
-                    "memory_gb", "use_cases", "parameters", "notes"}
+    allowed_keys = {
+        "display_name",
+        "capabilities",
+        "context_length",
+        "memory_gb",
+        "use_cases",
+        "parameters",
+        "notes",
+    }
     for key, value in updates.items():
         if key in allowed_keys:
             _models[name][key] = value
@@ -170,13 +181,13 @@ def delete(name: str) -> bool:
             headers={"Content-Type": "application/json"},
             method="DELETE",
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30):
             pass
         # Remove from registry
         _models.pop(name, None)
         save_profiles(_models)
         return True
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.error("Failed to delete model %s: %s", name, e)
         return False
 
@@ -184,18 +195,18 @@ def delete(name: str) -> bool:
 def get_by_capability(capability: str) -> list[str]:
     """Return model names that have a given capability."""
     return [
-        name for name, profile in _models.items()
-        if not profile.get("_removed")
-        and capability in profile.get("capabilities", [])
+        name
+        for name, profile in _models.items()
+        if not profile.get("_removed") and capability in profile.get("capabilities", [])
     ]
 
 
 def get_by_use_case(use_case: str) -> list[str]:
     """Return model names tagged for a given use case."""
     return [
-        name for name, profile in _models.items()
-        if not profile.get("_removed")
-        and use_case in profile.get("use_cases", [])
+        name
+        for name, profile in _models.items()
+        if not profile.get("_removed") and use_case in profile.get("use_cases", [])
     ]
 
 

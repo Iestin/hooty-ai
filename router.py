@@ -1,4 +1,5 @@
 """Smart model routing — pick the best model for a task type."""
+
 from __future__ import annotations
 
 import re
@@ -6,11 +7,12 @@ import re
 import models
 import rules
 
-
 # Keywords that hint at task type (used for auto-detection)
 _CODING_PATTERNS = re.compile(
-    r"\b(code|function|implement|refactor|debug|fix bug|syntax|compile|"
-    r"class|method|api|endpoint|script|program|algorithm)\b",
+    r"\b(code|function|implement|refactor|debug|bugs?|syntax|compile|"
+    r"class|method|api|endpoint|script|program|algorithm|"
+    r"traceback|stack ?trace|exception|regex|sql|"
+    r"python|javascript|typescript|rust|golang|java|html|css)\b",
     re.IGNORECASE,
 )
 _VISION_PATTERNS = re.compile(
@@ -37,8 +39,7 @@ def detect_task_type(message: str, has_images: bool = False) -> str:
     return "chat"
 
 
-def route(task_type: str | None = None, message: str = "",
-          has_images: bool = False) -> dict:
+def route(task_type: str | None = None, message: str = "", has_images: bool = False) -> dict:
     """
     Return the best model for a task.
 

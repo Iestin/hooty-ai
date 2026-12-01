@@ -3,7 +3,7 @@
 # Sets up venv, installs dependencies, creates LaunchAgent for port 7840
 set -e
 
-HOOTY_DIR="$HOME/hooty-ai"
+HOOTY_DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV_DIR="$HOOTY_DIR/.venv"
 PLIST_NAME="com.hooty.ai"
 PLIST_PATH="$HOME/Library/LaunchAgents/${PLIST_NAME}.plist"
@@ -14,7 +14,19 @@ echo ""
 # ── 1. Create venv ──
 if [ ! -d "$VENV_DIR" ]; then
     echo "[1/4] Creating Python virtual environment..."
-    python3 -m venv "$VENV_DIR"
+    # Pick the newest Python 3.10+ available (macOS's built-in python3 is too old).
+    PYTHON=""
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
+        if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+            PYTHON="$candidate"
+            break
+        fi
+    done
+    if [ -z "$PYTHON" ]; then
+        echo "Error: Python 3.10+ is required. Install it with: brew install python" >&2
+        exit 1
+    fi
+    "$PYTHON" -m venv "$VENV_DIR"
 else
     echo "[1/4] Virtual environment already exists."
 fi
@@ -22,7 +34,7 @@ fi
 # ── 2. Install dependencies ──
 echo "[2/4] Installing dependencies..."
 "$VENV_DIR/bin/pip" install --quiet --upgrade pip
-"$VENV_DIR/bin/pip" install --quiet flask pyyaml duckduckgo-search trafilatura
+"$VENV_DIR/bin/pip" install --quiet -e "$HOOTY_DIR"
 
 # ── 3. Create data directory ──
 echo "[3/4] Ensuring data directory exists..."

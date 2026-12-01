@@ -1,0 +1,38 @@
+[project]
+name = "hooty-ai"
+version = "0.1.0"
+description = "Ollama-compatible proxy that gives local LLMs tools, web search, memory, and model routing."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+    "pyyaml>=6.0",
+    "duckduckgo-search>=8.0",
+    "trafilatura>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.8"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["app", "config", "models", "proxy", "router", "rules", "tools"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "BLE", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# urllib3 warns about optional SOCKS support when the search library imports it.
+filterwarnings = ["ignore:SOCKS support in urllib3:urllib3.exceptions.DependencyWarning"]
