@@ -20,6 +20,8 @@
     <button class="tab" data-tab="routing">Routing</button>
     <button class="tab" data-tab="memory">Memory</button>
     <button class="tab" data-tab="knowledge">Knowledge</button>
+    <button class="tab" data-tab="accounts">Accounts</button>
+    <button class="tab" data-tab="prompts">Prompts</button>
   </div>
 
   <!-- Models Tab -->
@@ -117,6 +119,41 @@
     </div>
   </div>
 
+  <!-- Accounts Tab (Code) -->
+  <div class="tab-content" id="tab-accounts">
+    <div class="panel">
+      <div class="panel-title">Add an Account</div>
+      <p class="hint">Each account has its own Claude Code and source control logins, and its projects live in its own folder. Use names like personal, work, or client-acme.</p>
+      <div class="pull-row">
+        <input type="text" id="account-name" placeholder="Account name, e.g. work" style="max-width:260px">
+        <select id="account-platform" style="max-width:160px">
+          <option value="github">GitHub</option>
+          <option value="gitlab">GitLab</option>
+          <option value="bitbucket">Bitbucket</option>
+        </select>
+        <button class="btn btn-accent" onclick="createAccount()">Add</button>
+      </div>
+    </div>
+    <div id="account-list"></div>
+  </div>
+
+  <!-- Prompts Tab (Code) -->
+  <div class="tab-content" id="tab-prompts">
+    <div class="panel">
+      <div class="panel-title">Local Agents: Quality Requirements</div>
+      <p class="hint">Added to every local agent's prompt under "Code Quality Requirements".</p>
+      <textarea id="prompt-agent" rows="14" spellcheck="false"></textarea>
+      <div style="margin-top:12px"><button class="btn btn-sm" onclick="resetPrompt('agent_quality_requirements')">Reset to default</button></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Claude Code: Review Instructions</div>
+      <p class="hint">Added to the review prompt under "Your Instructions". Controls what the reviewer may change in the agents' work.</p>
+      <textarea id="prompt-review" rows="16" spellcheck="false"></textarea>
+      <div style="margin-top:12px"><button class="btn btn-sm" onclick="resetPrompt('review_instructions')">Reset to default</button></div>
+    </div>
+    <button class="btn btn-accent" onclick="savePrompts()">Save Prompts</button>
+  </div>
+
 </div>
 
 <!-- Edit Modal -->
@@ -151,4 +188,7 @@
 <!-- Toast -->
 <div class="toast" id="toast"></div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='manage.js') }}"></script>{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='manage.js') }}"></script>
+<script src="{{ url_for('static', filename='manage_code.js') }}"></script>
+{% endblock %}

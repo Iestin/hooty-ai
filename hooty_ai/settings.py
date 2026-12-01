@@ -62,6 +62,8 @@ DEFAULTS: dict[str, Any] = {
     "context": {"default_num_ctx": 8192},
     # Web UI login. The hash is set with `hooty-ai password`, never through the API.
     "auth": {"password_hash": "", "session_days": 30},
+    # Code: projects live in <projects_dir>/<account>/<project>. Not editable over the API.
+    "code": {"projects_dir": "~/projects"},
 }
 
 # env var -> (section, key, type)

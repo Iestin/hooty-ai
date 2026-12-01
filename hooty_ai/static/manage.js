@@ -22,14 +22,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Tabs ──
 
+function showTab(name) {
+  const tab = document.querySelector(`.tab[data-tab="${name}"]`);
+  if (!tab) return;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  tab.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-    tab.classList.add('active');
-    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+    showTab(tab.dataset.tab);
+    history.replaceState(null, '', '#' + tab.dataset.tab);
   });
 });
+
+// Links like /manage#accounts open that tab.
+if (location.hash) showTab(location.hash.slice(1));
 
 // ── Health ──
 

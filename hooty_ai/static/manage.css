@@ -434,3 +434,39 @@ label:first-child { margin-top: 0; }
 .item-list .item-title { font-weight: 600; overflow-wrap: anywhere; }
 .item-list .item-meta { font-size: 12px; color: var(--text-dim); }
 .item-list .empty { color: var(--text-dim); font-size: 13px; }
+
+/* ── Accounts (Code) ── */
+.account .badge { margin-left: 6px; vertical-align: middle; }
+.account-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 12px;
+  color: var(--text-mid);
+  margin-bottom: 8px;
+}
+.account-status code { font-family: var(--mono); color: var(--text-dim); }
+.account .pull-row { margin-bottom: 0; }
+.cmd {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+input[type="password"] {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 8px 12px;
+  width: 100%;
+  outline: none;
+}
+input[type="password"]:focus { border-color: var(--accent); }

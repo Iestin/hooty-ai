@@ -50,3 +50,6 @@ memory:
 
 context:
   default_num_ctx: 8192  # context window assumed when a model doesn't set num_ctx
+
+code:
+  projects_dir: ~/projects   # Code's projects, as <account>/<project> (cannot be changed via the API)

@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Code · Hooty{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='code.css') }}">{% endblock %}
+{% block content %}
+<div class="code-app">
+
+  <div class="code-header">
+    <div>
+      <div class="code-title">Code</div>
+      <div class="code-subtitle">Claude Code plans and reviews, local models draft in parallel. Powered by Code Conductor.</div>
+    </div>
+    {% if ready %}
+    <div class="code-header-actions">
+      <button class="btn" id="open-create">+ New project</button>
+      <button class="btn" id="open-clone">Clone project</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if not ready %}
+  <!-- Setup guidance: shown instead of the job form until the required tools are installed -->
+  <div class="panel setup" id="setup">
+    <div class="panel-title">Set up Code</div>
+    <p class="hint">Code runs Claude Code and git on this machine. Install what's missing, then reload this page.</p>
+    <div class="setup-list">
+      {% for req in requirements %}
+      <div class="setup-item {{ 'found' if req.found else ('missing' if req.required else 'optional') }}">
+        <div class="setup-name">
+          <span class="dot"></span>{{ req.name }}
+          <span class="setup-tag">{{ 'required' if req.required else 'optional' }}</span>
+        </div>
+        <div class="setup-purpose">{{ req.purpose }}</div>
+        {% if req.found %}
+        <div class="setup-path">{{ req.path }}</div>
+        {% else %}
+        <pre class="setup-cmd">{{ req.install }}</pre>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="hint">Then sign in to Claude and your source control for each account in
+      <a href="{{ url_for('api.manage') }}#accounts">Manage → Accounts</a>. Projects live in
+      <code>{{ projects_dir }}/&lt;account&gt;/&lt;project&gt;</code>.</p>
+  </div>
+  {% else %}
+
+  {% set missing = requirements | rejectattr('found') | list %}
+  {% if missing %}
+  <div class="notice">
+    Not installed (optional):
+    {% for req in missing %}<span title="{{ req.purpose }} · {{ req.install }}">{{ req.name }}</span>{{ ', ' if not loop.last }}{% endfor %}.
+    Hover a name to see what it's for and how to install it.
+  </div>
+  {% endif %}
+
+  <div class="code-grid">
+
+    <!-- New job -->
+    <section class="panel new-job">
+      <div class="panel-title">New job</div>
+      <form id="job-form" autocomplete="off">
+        <div class="segmented" data-group="mode">
+          <button type="button" class="seg active" data-value="task">Task</button>
+          <button type="button" class="seg" data-value="plan">Plan</button>
+        </div>
+
+        <div class="mode-panel active" id="mode-task">
+          <label>Source</label>
+          <div class="segmented" data-group="source">
+            <button type="button" class="seg active" data-value="prompt">Prompt</button>
+            <button type="button" class="seg" data-value="file">File</button>
+            <button type="button" class="seg" data-value="github">Issue</button>
+          </div>
+          <div class="source-panel active" id="source-prompt">
+            <textarea name="prompt" rows="5" placeholder="Describe what to build or fix..."></textarea>
+          </div>
+          <div class="source-panel" id="source-file">
+            <input type="text" name="task_file" placeholder="tasks.md (inside the project)">
+          </div>
+          <div class="source-panel" id="source-github">
+            <input type="number" name="issue_number" min="1" placeholder="Issue number (blank: next open issue)">
+          </div>
+        </div>
+
+        <div class="mode-panel" id="mode-plan">
+          <label for="plan-output">Plan output</label>
+          <select name="plan_output" id="plan-output">
+            <option value="github">GitHub/GitLab issues</option>
+            <option value="tasks">tasks.md file</option>
+            <option value="both">Both</option>
+          </select>
+          <label>Feature</label>
+          <textarea name="plan_prompt" rows="5" placeholder="Describe the feature. Claude breaks it into issues and/or a tasks.md file."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label for="account-select">Account</label>
+            <select name="account" id="account-select"></select>
+          </div>
+          <div>
+            <label for="project-select">Project</label>
+            <select name="project" id="project-select"><option value="">Choose a project</option></select>
+          </div>
+        </div>
+
+        <div class="task-only">
+          <label for="model-select">Agent model</label>
+          <select name="model" id="model-select"><option value="">Loading models…</option></select>
+        </div>
+        <label for="senior-select">Senior model <span class="label-note" id="senior-note">(fallback if Claude is unavailable)</span></label>
+        <select name="senior_model" id="senior-select"><option value="">None: Claude only</option></select>
+
+        <div class="form-row task-only">
+          <div>
+            <label for="agents-input">Agents</label>
+            <input type="number" name="agents" id="agents-input" value="2" min="1" max="8">
+          </div>
+          <div>
+            <label for="timeout-input">Agent timeout (s)</label>
+            <input type="number" name="agent_timeout" id="timeout-input" value="300" min="30" max="3600">
+          </div>
+        </div>
+
+        <div class="checks">
+          <label class="check"><input type="checkbox" name="dry_run"> Dry run</label>
+          <label class="check task-only"><input type="checkbox" name="no_pr"> Skip PR</label>
+          <label class="check"><input type="checkbox" name="no_claude" id="no-claude"> Local only</label>
+        </div>
+
+        <button type="submit" class="btn btn-accent run-btn" id="run-btn">Start job</button>
+      </form>
+    </section>
+
+    <!-- Jobs -->
+    <section class="panel jobs">
+      <div id="list-view">
+        <div class="panel-title">Jobs</div>
+        <div class="job-list" id="job-list"><div class="empty">Loading…</div></div>
+      </div>
+      <div class="detail-view" id="detail-view">
+        <div class="detail-header">
+          <button class="btn btn-sm" id="back-btn">← Jobs</button>
+          <span class="detail-title" id="detail-title"></span>
+          <span class="job-badge" id="detail-status"></span>
+        </div>
+        <div class="detail-actions">
+          <button class="btn btn-sm btn-danger" id="detail-stop" hidden>Stop</button>
+          <button class="btn btn-sm" id="detail-retry" hidden>Retry</button>
+          <button class="btn btn-sm" id="detail-remove" hidden>Remove</button>
+          <button class="btn btn-sm" id="detail-copy">Copy log</button>
+          <label class="check verbose"><input type="checkbox" id="verbose"> Plain output</label>
+        </div>
+        <div class="console" id="console"></div>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+
+{% if ready %}
+<!-- New project -->
+<div class="modal-overlay" id="create-modal">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">New project</span><button class="modal-close" data-close="create-modal" aria-label="Close">✕</button></div>
+    <p class="hint">Creates a git repo with a README, and a private remote repo for GitHub and GitLab accounts.</p>
+    <label for="create-name">Project name</label>
+    <input type="text" id="create-name" placeholder="my-project">
+    <label for="create-account">Account</label>
+    <select id="create-account" class="account-choice"></select>
+    <div class="modal-output" id="create-output" hidden></div>
+    <div class="modal-actions"><button class="btn btn-accent" id="create-btn">Create</button></div>
+  </div>
+</div>
+
+<!-- Clone project -->
+<div class="modal-overlay" id="clone-modal">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Clone project</span><button class="modal-close" data-close="clone-modal" aria-label="Close">✕</button></div>
+    <label for="clone-account">Account</label>
+    <select id="clone-account" class="account-choice"></select>
+    <label for="clone-repo">Repository</label>
+    <div id="clone-repo-wrap"><select id="clone-repo"></select></div>
+    <div class="modal-output" id="clone-output" hidden></div>
+    <div class="modal-actions"><button class="btn btn-accent" id="clone-btn">Clone</button></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="toast" id="toast"></div>
+{% endblock %}
+{% block scripts %}{% if ready %}<script src="{{ url_for('static', filename='code.js') }}"></script>{% endif %}{% endblock %}

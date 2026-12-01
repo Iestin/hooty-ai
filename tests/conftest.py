@@ -71,3 +71,12 @@ def toolbox(settings, tmp_path) -> ToolBox:
         settings, MemoryStore(tmp_path / "memory.json"), KnowledgeBase(tmp_path / "knowledge.db")
     )
     return ToolBox(context)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch) -> Path:
+    """A fake home folder, so Code's credentials and projects (~/projects) are temporary."""
+    path = tmp_path / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    return path

@@ -1,6 +1,6 @@
 """Password login for Hooty's web UI.
 
-Chat, Manage, and their APIs need a signed-in session. The Ollama-compatible endpoints
+Chat, Code, Manage, and their APIs need a signed-in session. The Ollama-compatible endpoints
 stay open, because Ollama apps can't send credentials. The password is set from the
 server's terminal with `hooty-ai password`, so nobody on the network can claim it first.
 """
@@ -110,7 +110,7 @@ def _require_login():
     path = request.path
     if path in OPEN_PATHS or path.startswith(OPEN_PREFIXES) or is_signed_in():
         return None
-    if path.startswith(("/api/", "/chat/api/")):
+    if path.startswith(("/api/", "/chat/api/", "/code/api/")):
         message = (
             "Sign in first" if _password_hash() else "Set a password first: run `hooty-ai password`"
         )
