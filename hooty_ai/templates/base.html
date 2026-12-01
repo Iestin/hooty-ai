@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 {% block head %}{% endblock %}
 </head>
-<body class="section-{{ section }}">
+<body class="section-{{ section }} {% block body_class %}{% endblock %}">
 <nav class="topnav">
   <a class="topnav-brand" href="{{ url_for('api.home') }}">hooty</a>
   <a class="topnav-link {{ 'active' if section == 'chat' }}" href="{{ url_for('chat_app.page') }}">Chat</a>
