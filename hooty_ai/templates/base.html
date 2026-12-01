@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>{% block title %}Hooty{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body class="section-{{ section }}">
+<nav class="topnav">
+  <a class="topnav-brand" href="{{ url_for('api.home') }}">hooty</a>
+  <a class="topnav-link {{ 'active' if section == 'chat' }}" href="{{ url_for('chat_app.page') }}">Chat</a>
+  <a class="topnav-link {{ 'active' if section == 'manage' }}" href="{{ url_for('api.manage') }}">Manage</a>
+</nav>
+<main class="page">
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

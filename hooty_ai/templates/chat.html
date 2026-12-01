@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Chat · Hooty{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}">{% endblock %}
+{% block content %}
+<div class="app">
+
+  <!-- Sidebar overlay (mobile tap-to-close) -->
+  <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <span class="logo"><span class="logo-dot"></span>Chats</span>
+      <button class="new-chat-btn" id="new-chat-btn">+ New</button>
+    </div>
+
+    <div class="model-wrap">
+      <div class="model-label">Model</div>
+      <select id="model-select">
+        <option value="">Loading…</option>
+      </select>
+    </div>
+
+    <div class="search-wrap">
+      <input type="text" class="search-input" id="chat-search" placeholder="Search chats...">
+    </div>
+
+    <div class="chat-list" id="chat-list">
+      <div class="chat-list-empty">No chats yet</div>
+    </div>
+  </aside>
+
+  <!-- ── Main area ── -->
+  <main class="main">
+
+    <!-- Mobile topbar -->
+    <div class="topbar">
+      <button class="menu-btn" id="menu-btn">☰</button>
+      <span class="topbar-title" id="topbar-title">Chat</span>
+      <button class="topbar-new" id="topbar-new-btn">+ New</button>
+    </div>
+
+    <!-- Messages -->
+    <div class="messages" id="messages">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-state-icon">💬</div>
+        <div class="empty-state-title">Start a conversation</div>
+        <div class="empty-state-sub">Select a model, then click "New" or choose a previous chat from the sidebar.</div>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div class="input-area hidden" id="input-area">
+      <div class="attach-previews" id="attach-previews"></div>
+      <div class="input-row">
+        <button class="attach-btn" id="attach-btn" title="Attach image or file">📎</button>
+        <input type="file" id="attach-input" multiple
+               accept="image/*,text/*,.pdf,.py,.js,.ts,.jsx,.tsx,.json,.yaml,.yml,.md,.sh,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.sql,.csv,.env,.toml,.ini,.xml"
+               style="display:none">
+        <button class="tools-toggle-btn active" id="tools-toggle-btn" title="Toggle tools (search, code, calculator)">Tools</button>
+        <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
+        <button class="stop-btn" id="stop-btn">■ Stop</button>
+        <button class="send-btn" id="send-btn">Send</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Lightbox -->
+<div class="lightbox" id="lightbox">
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<!-- Rename modal -->
+<div class="modal-overlay" id="rename-modal">
+  <div class="modal">
+    <h3>Rename chat</h3>
+    <input type="text" id="rename-input" maxlength="120" placeholder="Chat title">
+    <div class="modal-btns">
+      <button class="modal-cancel" id="rename-cancel">Cancel</button>
+      <button class="modal-save" id="rename-save">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='chat.js') }}"></script>{% endblock %}
