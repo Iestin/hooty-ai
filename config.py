@@ -1,4 +1,5 @@
 """hooty-ai configuration — paths, constants, defaults."""
+
 from __future__ import annotations
 
 import os
@@ -32,7 +33,7 @@ SEARCH_TIMEOUT = 10
 MEMORY_FILE = DATA_DIR / "memory.json"
 MAX_MEMORIES = 100
 
-PYTHON_TIMEOUT = 10   # seconds
+PYTHON_TIMEOUT = 10  # seconds
 PYTHON_OUTPUT_CAP = 5120  # bytes
 
 # Brave Search API key: env var, then data/brave_api_key.txt

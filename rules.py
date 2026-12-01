@@ -1,4 +1,5 @@
 """Rules engine — load rules.yaml, build system prompts, user preferences."""
+
 from __future__ import annotations
 
 import logging
@@ -59,7 +60,8 @@ def _defaults() -> dict:
             "tool_calling": ["qwen3"],
             "thinking": ["qwen3"],
             "vision": ["qwen2.5vl"],
-        },        "python": {"enabled": False},
+        },
+        "python": {"enabled": False},
     }
 
 
@@ -68,9 +70,8 @@ def build_system_prompt(extra: str = "") -> str:
     now = datetime.now()
     template = _rules.get("system_instructions", "")
     # str.replace, not str.format: user prompts may contain other braces (e.g. JSON).
-    prompt = (
-        template.replace("{date}", now.strftime("%Y-%m-%d"))
-        .replace("{day_of_week}", now.strftime("%A"))
+    prompt = template.replace("{date}", now.strftime("%Y-%m-%d")).replace(
+        "{day_of_week}", now.strftime("%A")
     )
 
     user_name = _rules.get("user", {}).get("name", "")

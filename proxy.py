@@ -1,4 +1,5 @@
 """Ollama proxy — forward requests with system prompt injection, web search, and tool calling."""
+
 from __future__ import annotations
 
 import json
@@ -18,6 +19,7 @@ log = logging.getLogger(__name__)
 
 
 # ── System prompt helpers ─────────────────────────────────────────
+
 
 def _inject_system_prompt(messages: list[dict], extra: str = "") -> list[dict]:
     """Prepend/replace the system message with hooty-ai's global system prompt."""
@@ -94,6 +96,7 @@ def _is_search_enabled() -> bool:
 
 # ── Tool-calling loop (for models with tool_calling capability) ───
 
+
 def _tool_calling_loop(body: dict) -> Response:
     """
     Non-streaming tool loop for tool-calling models.
@@ -159,20 +162,24 @@ def _tool_calling_loop(body: dict) -> Response:
             # Validate tool name exists
             if tool_name not in tool_names:
                 log.warning("Hallucinated tool: %s", tool_name)
-                body["messages"].append({
-                    "role": "tool",
-                    "content": f"Error: tool '{tool_name}' does not exist. "
-                               f"Available tools: {', '.join(sorted(tool_names))}",
-                })
+                body["messages"].append(
+                    {
+                        "role": "tool",
+                        "content": f"Error: tool '{tool_name}' does not exist. "
+                        f"Available tools: {', '.join(sorted(tool_names))}",
+                    }
+                )
                 continue
 
             log.info("Executing tool: %s(%s)", tool_name, json.dumps(tool_args))
             tool_result = tools.execute_tool(tool_name, tool_args)
 
-            body["messages"].append({
-                "role": "tool",
-                "content": tool_result,
-            })
+            body["messages"].append(
+                {
+                    "role": "tool",
+                    "content": tool_result,
+                }
+            )
 
     # Max rounds exhausted — do a final streaming call without tools
     log.info("Tool loop max rounds reached, final call for %s", model_name)
@@ -183,6 +190,7 @@ def _tool_calling_loop(body: dict) -> Response:
 
 
 # ── Auto-enhance (for non-tool-calling models) ───────────────────
+
 
 def _auto_enhance(body: dict) -> Response:
     """
@@ -197,9 +205,7 @@ def _auto_enhance(body: dict) -> Response:
 
     # Always inject current datetime for context
     datetime_info = tools.get_current_datetime()
-    extra_context_parts.append(
-        f"Current date/time information: {datetime_info}"
-    )
+    extra_context_parts.append(f"Current date/time information: {datetime_info}")
 
     # Inject stored memories if any exist
     memories = tools.memory_get_all()
@@ -252,9 +258,7 @@ def _auto_enhance(body: dict) -> Response:
                 file_content = tools.list_files(fp)
             else:
                 file_content = tools.read_file(fp, max_chars=3000)
-            extra_context_parts.append(
-                f"\n--- Local file ---\n{file_content}\n--- End file ---"
-            )
+            extra_context_parts.append(f"\n--- Local file ---\n{file_content}\n--- End file ---")
 
     extra = "\n\n".join(extra_context_parts)
 
@@ -278,6 +282,7 @@ def _auto_enhance(body: dict) -> Response:
 
 
 # ── Main proxy entry points ──────────────────────────────────────
+
 
 def proxy_chat(body: dict) -> Response:
     """
@@ -346,8 +351,10 @@ def proxy_pull(body: dict) -> Response:
 
 # ── Ollama communication ─────────────────────────────────────────
 
+
 class OllamaError(Exception):
     """Wraps an error from Ollama into a Flask Response."""
+
     def __init__(self, message: str, status: int = 502):
         super().__init__(message)
         self.status = status
@@ -414,6 +421,7 @@ def _forward_to_ollama(
         resp = urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT)
 
         if stream and method == "POST":
+
             def generate():
                 try:
                     while True:
