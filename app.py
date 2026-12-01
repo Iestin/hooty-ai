@@ -178,7 +178,6 @@ def init_app():
     log.info("Ready. Ollama: %s", OLLAMA_BASE)
 
 
-init_app()
-
 if __name__ == "__main__":
+    init_app()
     app.run(host=HOST, port=PORT, debug=False, threaded=True)

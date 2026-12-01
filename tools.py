@@ -587,6 +587,7 @@ def memory_store(key: str, value: str) -> str:
             old_value = mem["value"]
             mem["value"] = value
             mem["updated_at"] = now
+            _save_memories(memories)
             log.info("Memory updated: %s", key)
             return f"Updated memory '{key}' (was: {old_value})"
 

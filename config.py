@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.environ.get("HOOTY_DATA_DIR", BASE_DIR / "data"))
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 MODELS_YAML = DATA_DIR / "models.yaml"
