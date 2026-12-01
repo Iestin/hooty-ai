@@ -131,7 +131,7 @@ hooty-ai/
 
 ### Prerequisites
 
-- Python 3.9+
+- Python 3.10+
 - [Ollama](https://ollama.com) installed and running
 - At least one model pulled (`ollama pull qwen3:8b`)
 
