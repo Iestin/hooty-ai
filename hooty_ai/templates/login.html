@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign in · Hooty</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
+</head>
+<body class="section-login">
+<main class="login">
+  <div class="login-box">
+    <div class="login-brand">hooty</div>
+    {% if needs_setup %}
+      <p class="login-text">Hooty needs a password before it can be used from a browser.</p>
+      <p class="login-text">On the computer running Hooty, run:</p>
+      <pre class="login-code">hooty-ai password</pre>
+      <p class="login-text">Then reload this page.</p>
+    {% else %}
+      <form method="post" action="{{ url_for('auth.login') }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label class="login-label" for="password">Password</label>
+        <input class="login-input" type="password" id="password" name="password" autofocus autocomplete="current-password" required>
+        {% if error %}<p class="login-error">{{ error }}</p>{% endif %}
+        <button class="login-button" type="submit">Sign in</button>
+      </form>
+    {% endif %}
+  </div>
+</main>
+</body>
+</html>
