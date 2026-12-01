@@ -1,5 +1,7 @@
 # Hooty AI
 
+[![CI](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml)
+
 Centralized AI model management service for local LLMs. Sits between your apps and [Ollama](https://ollama.com), adding tool execution, web search, persistent memory, smart routing, and system prompt injection — so every model becomes more capable regardless of its native features.
 
 ```
