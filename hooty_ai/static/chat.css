@@ -698,11 +698,12 @@ select:focus { border-color: var(--accent); }
   background: none;
   border: 1px solid var(--border);
   color: var(--text-dim);
-  font-size: 15px;
+  font-size: 12px;
   padding: 0 12px;
   border-radius: 6px;
   cursor: pointer;
   height: 44px;
+  white-space: nowrap;
   flex-shrink: 0;
   transition: border-color 0.15s, color 0.15s, background 0.15s;
   line-height: 1;
@@ -715,7 +716,9 @@ select:focus { border-color: var(--accent); }
   color: var(--accent);
   background: var(--accent-dim);
 }
-.tools-toggle-btn:hover { border-color: var(--accent); color: var(--accent); }
+/* Hover only hints; it must not look like the "on" state, or turning tools off seems to do nothing. */
+.tools-toggle-btn:hover { color: var(--text-mid); }
+.tools-toggle-btn.active:hover { color: var(--accent); }
 
 /* Message image / file display */
 .msg-images {

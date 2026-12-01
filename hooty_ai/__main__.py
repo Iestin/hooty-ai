@@ -7,8 +7,6 @@ import getpass
 import logging
 import sys
 
-from .app import create_app
-from .auth import hash_password
 from .settings import Settings
 
 
@@ -25,6 +23,8 @@ def main() -> None:
 
 
 def set_password() -> int:
+    from .auth import hash_password  # imported here so this command stays light
+
     settings = Settings.load()
     first = getpass.getpass("New password: ")
     if first != getpass.getpass("Repeat it: "):
@@ -41,6 +41,8 @@ def set_password() -> int:
 
 
 def serve() -> None:
+    from .app import create_app
+
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s"
     )
