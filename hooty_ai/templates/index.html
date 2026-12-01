@@ -23,6 +23,8 @@
     <button class="tab active" data-tab="models">Models</button>
     <button class="tab" data-tab="rules">Rules</button>
     <button class="tab" data-tab="routing">Routing</button>
+    <button class="tab" data-tab="memory">Memory</button>
+    <button class="tab" data-tab="knowledge">Knowledge</button>
   </div>
 
   <!-- Models Tab -->
@@ -84,6 +86,39 @@
       <div style="margin-top:16px">
         <button class="btn btn-accent" onclick="saveRouting()">Save Routing</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Memory Tab -->
+  <div class="tab-content" id="tab-memory">
+    <div class="panel">
+      <div class="panel-title">Add a Memory</div>
+      <p class="hint">Facts the models know about you in every chat. They're only saved when you ask ("remember that…") or add them here.</p>
+      <div class="pull-row">
+        <input type="text" id="memory-key" placeholder="Label, e.g. dog_name" style="max-width:220px">
+        <input type="text" id="memory-value" placeholder="Fact, e.g. My dog is called Biscuit">
+        <button class="btn btn-accent" onclick="addMemory()">Save</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Saved Memories</div>
+      <div class="item-list" id="memory-list"></div>
+    </div>
+  </div>
+
+  <!-- Knowledge Tab -->
+  <div class="tab-content" id="tab-knowledge">
+    <div class="panel">
+      <div class="panel-title">Upload Documents</div>
+      <p class="hint">Text, Markdown, code, HTML, or PDF (up to 25 MB). Models search these when you ask about your documents.</p>
+      <div class="pull-row">
+        <input type="file" id="knowledge-file" multiple>
+        <button class="btn btn-accent" onclick="uploadDocuments()">Upload</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Documents</div>
+      <div class="item-list" id="knowledge-list"></div>
     </div>
   </div>
 
