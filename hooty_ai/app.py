@@ -8,6 +8,7 @@ from flask import Blueprint, Flask, Response, current_app, jsonify, render_templ
 
 from . import router
 from .chat import ChatService, error_response
+from .knowledge import KnowledgeBase, KnowledgeError
 from .ollama import OllamaClient, OllamaError
 from .registry import ModelRegistry
 from .settings import Settings, SettingsError
@@ -32,13 +33,18 @@ def create_app(settings: Settings | None = None, client: OllamaClient | None = N
     )
     memory = MemoryStore(settings.data_dir / "memory.json", settings.get("memory", "max_entries"))
     registry = ModelRegistry(client, settings.data_dir / "models.yaml")
-    toolbox = ToolBox(ToolContext(settings, memory))
+    knowledge = KnowledgeBase(settings.data_dir / "knowledge.db")
+    toolbox = ToolBox(ToolContext(settings, memory, knowledge))
     chat = ChatService(settings, client, registry, toolbox)
 
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.extensions["hooty"] = Hooty(settings, client, registry, toolbox, chat)
     app.register_blueprint(api)
     return app
+
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
 def hooty() -> Hooty:
@@ -185,6 +191,61 @@ def update_settings():
     except SettingsError as e:
         return error_response(str(e))
     return jsonify({"ok": True})
+
+
+# ── Memory and knowledge base ────────────────────────────────────────
+
+
+@api.route("/api/memory")
+def list_memories():
+    return jsonify(hooty().toolbox.ctx.memory.all())
+
+
+@api.route("/api/memory", methods=["POST"])
+def add_memory():
+    body = json_body()
+    key, value = str(body.get("key", "")), str(body.get("value", ""))
+    result = hooty().toolbox.ctx.memory.store(key, value)
+    if result.startswith("[Error"):
+        return error_response(result.strip("[]"))
+    return jsonify({"ok": True, "message": result})
+
+
+@api.route("/api/memory/<path:key>", methods=["DELETE"])
+def delete_memory(key: str):
+    if hooty().toolbox.ctx.memory.delete(key) is None:
+        return error_response(f"No memory with key '{key}'", 404)
+    return jsonify({"ok": True})
+
+
+@api.route("/api/knowledge")
+def list_documents():
+    return jsonify(hooty().toolbox.ctx.knowledge.documents())
+
+
+@api.route("/api/knowledge", methods=["POST"])
+def upload_document():
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return error_response("Send a file in the 'file' form field")
+    try:
+        result = hooty().toolbox.ctx.knowledge.add(upload.filename, upload.read())
+    except KnowledgeError as e:
+        return error_response(str(e))
+    return jsonify(result)
+
+
+@api.route("/api/knowledge/<int:doc_id>", methods=["DELETE"])
+def delete_document(doc_id: int):
+    if not hooty().toolbox.ctx.knowledge.delete(doc_id):
+        return error_response("Document not found", 404)
+    return jsonify({"ok": True})
+
+
+@api.route("/api/knowledge/search")
+def search_documents():
+    query = request.args.get("q", "")
+    return jsonify(hooty().toolbox.ctx.knowledge.search(query))
 
 
 # ── Ollama-compatible proxy ──────────────────────────────────────────

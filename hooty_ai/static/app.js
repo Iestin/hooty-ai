@@ -12,6 +12,8 @@ document.addEventListener('DOMContentLoaded', () => {
   loadHealth();
   loadModels();
   loadRules();
+  loadMemories();
+  loadDocuments();
   loadRunning();
 
   // Refresh running models every 10s
@@ -124,6 +126,8 @@ document.addEventListener('click', e => {
   if (!btn) return;
   if (btn.dataset.action === 'edit') editModel(btn.dataset.name);
   if (btn.dataset.action === 'delete') deleteModel(btn.dataset.name);
+  if (btn.dataset.action === 'forget') deleteMemory(btn.dataset.key);
+  if (btn.dataset.action === 'remove-doc') deleteDocument(btn.dataset.id, btn.dataset.name);
 });
 
 // ── Edit Model ──
@@ -365,3 +369,89 @@ document.getElementById('edit-modal').addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeModal();
 });
+
+// ── Memory ──
+
+function renderList(elId, items, emptyText, render) {
+  const el = document.getElementById(elId);
+  el.innerHTML = items.length ? items.map(render).join('') : `<div class="empty">${emptyText}</div>`;
+}
+
+async function loadMemories() {
+  try {
+    const memories = await (await fetch(API + '/api/memory')).json();
+    renderList('memory-list', memories, 'Nothing saved yet.', m => `
+      <div class="item">
+        <div class="item-main">
+          <div class="item-title">${escHtml(m.value)}</div>
+          <div class="item-meta">${escHtml(m.key)} · ${new Date(m.updated_at).toLocaleDateString()}</div>
+        </div>
+        <button class="btn btn-sm btn-danger" data-action="forget" data-key="${escHtml(m.key)}">Forget</button>
+      </div>`);
+  } catch {
+    toast('Could not load memories', 'err');
+  }
+}
+
+async function addMemory() {
+  const key = document.getElementById('memory-key').value.trim();
+  const value = document.getElementById('memory-value').value.trim();
+  if (!key || !value) { toast('Enter a label and a fact', 'err'); return; }
+  const r = await fetch(API + '/api/memory', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({key, value}),
+  });
+  const d = await r.json();
+  if (!r.ok) { toast(d.error || 'Save failed', 'err'); return; }
+  document.getElementById('memory-key').value = '';
+  document.getElementById('memory-value').value = '';
+  toast('Saved', 'ok');
+  loadMemories();
+}
+
+async function deleteMemory(key) {
+  if (!confirm('Forget "' + key + '"?')) return;
+  const r = await fetch(API + '/api/memory/' + encodeURIComponent(key), { method: 'DELETE' });
+  toast(r.ok ? 'Forgotten' : 'Delete failed', r.ok ? 'ok' : 'err');
+  loadMemories();
+}
+
+// ── Knowledge base ──
+
+async function loadDocuments() {
+  try {
+    const docs = await (await fetch(API + '/api/knowledge')).json();
+    renderList('knowledge-list', docs, 'No documents yet.', d => `
+      <div class="item">
+        <div class="item-main">
+          <div class="item-title">${escHtml(d.filename)}</div>
+          <div class="item-meta">${(d.size / 1024).toFixed(1)} KB · ${d.chunk_count} parts · ${new Date(d.added_at).toLocaleDateString()}</div>
+        </div>
+        <button class="btn btn-sm btn-danger" data-action="remove-doc" data-id="${d.id}" data-name="${escHtml(d.filename)}">Remove</button>
+      </div>`);
+  } catch {
+    toast('Could not load documents', 'err');
+  }
+}
+
+async function uploadDocuments() {
+  const input = document.getElementById('knowledge-file');
+  if (!input.files.length) { toast('Choose a file first', 'err'); return; }
+  for (const file of input.files) {
+    const form = new FormData();
+    form.append('file', file);
+    const r = await fetch(API + '/api/knowledge', { method: 'POST', body: form });
+    const d = await r.json().catch(() => ({}));
+    toast(r.ok ? `Indexed ${file.name}` : (d.error || `Upload failed: ${file.name}`), r.ok ? 'ok' : 'err');
+  }
+  input.value = '';
+  loadDocuments();
+}
+
+async function deleteDocument(id, name) {
+  if (!confirm('Remove "' + name + '" from the knowledge base?')) return;
+  const r = await fetch(API + '/api/knowledge/' + id, { method: 'DELETE' });
+  toast(r.ok ? 'Removed' : 'Remove failed', r.ok ? 'ok' : 'err');
+  loadDocuments();
+}

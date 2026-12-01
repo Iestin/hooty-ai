@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from ..knowledge import KnowledgeBase
     from ..settings import Settings
     from .memory import MemoryStore
 
@@ -18,10 +19,11 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class ToolContext:
-    """What a tool may use: settings and the memory store."""
+    """What a tool may use: settings, the memory store, and the knowledge base."""
 
     settings: Settings
     memory: MemoryStore
+    knowledge: KnowledgeBase
 
 
 @dataclass(frozen=True)
