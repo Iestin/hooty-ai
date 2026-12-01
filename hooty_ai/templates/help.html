@@ -26,7 +26,7 @@
       <table>
         <tr><th>Section</th><th>Use it to</th></tr>
         <tr><td><a href="{{ url_for('chat_app.page') }}">Chat</a></td><td>Talk to any of your models. Conversations are saved.</td></tr>
-        <tr><td><a href="{{ url_for('code_app.page') }}">Code</a></td><td>Have AI build or fix something in one of your git projects and open a pull request.</td></tr>
+        <tr><td><a href="{{ url_for('code_app.page') }}">Code</a></td><td>Have AI build or fix something in one of your git projects, review pull requests, or chat about a project's code.</td></tr>
         <tr><td><a href="{{ url_for('api.manage') }}">Manage</a></td><td>See your models, set the system prompt, review memories, upload documents, and manage logins.</td></tr>
       </table>
     </section>
@@ -108,6 +108,17 @@
         <tr><td>Agents / timeout</td><td>How many local models draft at once, and how long each may take.</td></tr>
       </table>
       <p class="warn">⚠️ Without Dry run, a job really pushes a branch and opens a pull request on the project you picked.</p>
+      <h3 id="reviews">Reviews</h3>
+      <p>Code → <strong>Reviews</strong> lists the open pull requests in a project. Pick one and Claude reviews it; you can edit the review and add comments on files before posting it as a comment, an approval, or a change request. <strong>Fix with Claude</strong> has Claude fix the problems on the pull request's branch and <strong>pushes</strong> the fix. When you're happy, <strong>Merge</strong> it.</p>
+
+      <h3 id="code-chat">Coding chat</h3>
+      <p>Code → <strong>Chat</strong> is a chat tied to one project. On top of the normal tools, the model can read and search the project's files, edit them, and look at and commit git changes. It can only touch files inside that project, and it never pushes.</p>
+      <table>
+        <tr><th>Switch</th><th>What it allows</th></tr>
+        <tr><td>Tools</td><td>All tools, including the project ones. Off = the model only talks.</td></tr>
+        <tr><td><strong>Allow commands</strong></td><td>Lets the model run programs in the project folder, like tests or build scripts (no shell, 60 second limit). <strong>Off by default</strong>: turn it on only when you want it to run things, since a command can do anything you could do in a terminal.</td></tr>
+      </table>
+
       <h3>Accounts and projects</h3>
       <p>Each folder in your projects folder (<code>~/projects</code> by default) is an <strong>account</strong>, like <code>personal</code> or <code>work</code>, and each folder inside it is a <strong>project</strong>. Each account has its own Claude and GitHub/GitLab/Bitbucket logins, set up in Manage → Accounts.</p>
       <p>Code needs Claude Code, git, and the GitHub (<code>gh</code>) or GitLab (<code>glab</code>) command line tool; Docker and tmux are optional. If something is missing, the Code page says what to install.</p>

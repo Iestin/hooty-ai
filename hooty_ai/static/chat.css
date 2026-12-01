@@ -35,15 +35,51 @@ html, body {
 
 /* ── Layout ── */
 /* The chat fills the space under the top nav; only its panels scroll, not the page. */
-body.section-chat .page {
-  position: relative;
+body.chat-page .page {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+}
+
+.app-shell {
+  flex: 1;
+  min-height: 0;
+  position: relative;
 }
 
 .app {
   display: flex;
   position: absolute;
   inset: 0;
+}
+
+/* Code → Chat: Code's sub-tabs above the chat, and the project pickers in the sidebar. */
+.code-chat-tabs {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.code-chat-tab {
+  padding: 8px 16px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--text-mid);
+  font-family: var(--mono);
+  font-size: 13px;
+  text-decoration: none;
+}
+.code-chat-tab:hover { color: var(--text); }
+.code-chat-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.project-pickers { display: flex; flex-direction: column; gap: 6px; }
+.tools-switch.commands-switch input:checked + .switch-track { background: var(--warn, #ffb84d); }
+.tools-switch.commands-switch input:checked ~ .switch-label { color: var(--warn, #ffb84d); }
+.commands-switch .label-short { display: none; }
+@media (max-width: 640px) {
+  .commands-switch .label-long { display: none; }
+  .commands-switch .label-short { display: inline; }
 }
 
 /* ── Sidebar ── */

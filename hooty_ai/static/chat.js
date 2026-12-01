@@ -9,6 +9,11 @@ let searchDebounce = null;
 
 const CHAT_API = '/chat/api';
 
+// Code → Chat shows this page in project mode: chats belong to a project, and the model
+// also gets project tools. The ordinary Chat page never shows project chats.
+const CODE_MODE = document.body.classList.contains('code-chat');
+let allowCommands = false;
+
 // Tool name -> display label
 const TOOL_LABELS = {
   web_search: 'Searching the web',
@@ -22,6 +27,14 @@ const TOOL_LABELS = {
   memory_store: 'Saving to memory',
   memory_search: 'Checking memory',
   memory_delete: 'Forgetting',
+  list_directory: 'Listing project files',
+  search_code: 'Searching the code',
+  write_file: 'Writing file',
+  edit_file: 'Editing file',
+  git_status: 'Checking git status',
+  git_diff: 'Reading the diff',
+  git_commit: 'Committing',
+  run_command: 'Running a command',
 };
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
@@ -44,6 +57,10 @@ const toolsSwitch      = document.getElementById('tools-switch');
 const chatSearchInput  = document.getElementById('chat-search');
 const lightbox         = document.getElementById('lightbox');
 const lightboxImg      = document.getElementById('lightbox-img');
+const projectAccount   = document.getElementById('project-account');   // Code mode only
+const projectName      = document.getElementById('project-name');      // Code mode only
+const commandsToggle   = document.getElementById('commands-toggle');   // Code mode only
+const commandsSwitch   = document.getElementById('commands-switch');   // Code mode only
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
 /**
@@ -154,10 +171,72 @@ modelSelect.addEventListener('change', () => {
   }
 });
 
+// ── Projects (Code mode) ──────────────────────────────────────────────────────
+function selectedProject() {
+  return CODE_MODE && projectAccount.value && projectName.value
+    ? { account: projectAccount.value, project: projectName.value } : null;
+}
+
+/** Query string that limits chat lists and searches to the current mode (and project). */
+function scopeQuery() {
+  if (!CODE_MODE) return '';
+  const p = selectedProject();
+  return '?scope=code' + (p ? `&account=${encodeURIComponent(p.account)}&project=${encodeURIComponent(p.project)}` : '');
+}
+
+function fillOptions(select, names, empty) {
+  select.innerHTML = names.length
+    ? names.map(n => `<option value="${escAttr(escText(n))}">${escText(n)}</option>`).join('')
+    : `<option value="">${escText(empty)}</option>`;
+}
+
+async function loadProjectNames() {
+  let names = [];
+  try {
+    names = await fetch(`/code/api/projects/${encodeURIComponent(projectAccount.value)}`).then(r => r.json());
+  } catch {}
+  fillOptions(projectName, Array.isArray(names) ? names : [], 'No projects yet');
+  const saved = localStorage.getItem('hooty-code-chat-project');
+  if (saved && names.includes(saved)) projectName.value = saved;
+}
+
+async function loadProjects() {
+  let accounts = [];
+  try {
+    accounts = (await fetch('/code/api/accounts').then(r => r.json())).map(a => a.name);
+  } catch {}
+  fillOptions(projectAccount, accounts, 'No accounts');
+  const saved = localStorage.getItem('hooty-code-chat-account');
+  if (saved && accounts.includes(saved)) projectAccount.value = saved;
+  await loadProjectNames();
+}
+
+function closeChat() {
+  currentChatId = null;
+  messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
+  emptyState.style.display = '';
+  inputArea.classList.add('hidden');
+  topbarTitle.textContent = 'Chat';
+}
+
+if (CODE_MODE) {
+  projectAccount.addEventListener('change', async () => {
+    try { localStorage.setItem('hooty-code-chat-account', projectAccount.value); } catch {}
+    await loadProjectNames();
+    closeChat();
+    loadChatList();
+  });
+  projectName.addEventListener('change', () => {
+    try { localStorage.setItem('hooty-code-chat-project', projectName.value); } catch {}
+    closeChat();
+    loadChatList();
+  });
+}
+
 // ── Chat list ─────────────────────────────────────────────────────────────────
 async function loadChatList() {
   try {
-    chats = await fetch(CHAT_API + '/chats').then(r => r.json());
+    chats = await fetch(CHAT_API + '/chats' + scopeQuery()).then(r => r.json());
   } catch {
     chats = [];
   }
@@ -221,7 +300,8 @@ chatSearchInput.addEventListener('input', () => {
     } else {
       // Server-side search
       try {
-        const results = await fetch(`${CHAT_API}/chats/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+        const scope = scopeQuery().replace('?', '&');
+        const results = await fetch(`${CHAT_API}/chats/search?q=${encodeURIComponent(q)}${scope}`).then(r => r.json());
         if (results.length) {
           renderChatList(results.map(r => ({
             id: r.chat_id,
@@ -258,6 +338,8 @@ async function openChat(id) {
 
   toolsEnabled = chat.tools_enabled ?? chat.web_search ?? true;
   showToolsState();
+  allowCommands = chat.allow_commands === true;
+  showCommandsState();
 
   renderMessages(chat.messages);
   inputArea.classList.remove('hidden');
@@ -343,11 +425,18 @@ async function newChat() {
     alert('Please select a model first.');
     return;
   }
-  const chat = await fetch(CHAT_API + '/chats', {
+  const body = { model: currentModel };
+  if (CODE_MODE) {
+    body.project = selectedProject();
+    if (!body.project) { alert('Choose a project first.'); return; }
+  }
+  const resp = await fetch(CHAT_API + '/chats', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: currentModel }),
-  }).then(r => r.json());
+    body: JSON.stringify(body),
+  });
+  const chat = await resp.json();
+  if (!resp.ok) { alert(chat.error || 'Could not start a chat'); return; }
 
   chats.unshift(chat);
   renderChatList();
@@ -362,13 +451,7 @@ async function deleteChat(id) {
   if (!confirm('Delete this chat?')) return;
   await fetch(`${CHAT_API}/chats/${id}`, { method: 'DELETE' });
   chats = chats.filter(c => c.id !== id);
-  if (currentChatId === id) {
-    currentChatId = null;
-    messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
-    emptyState.style.display = '';
-    inputArea.classList.add('hidden');
-    topbarTitle.textContent = 'Chat';
-  }
+  if (currentChatId === id) closeChat();
   renderChatList();
 }
 
@@ -403,6 +486,7 @@ async function sendMessage() {
   fd.append('content', text);
   fd.append('model', currentModel);
   fd.append('tools_enabled', toolsEnabled ? 'true' : 'false');
+  if (CODE_MODE) fd.append('allow_commands', allowCommands ? 'true' : 'false');
   for (const att of snap) fd.append('files', att.file, att.file.name);
 
   try {
@@ -690,6 +774,30 @@ toolsToggle.addEventListener('change', () => {
   }
 });
 
+// ── Commands switch (Code mode) ───────────────────────────────────────────────
+/** Off by default per chat: when on, the model may run programs in the project folder. */
+function showCommandsState() {
+  if (!commandsToggle) return;
+  commandsToggle.checked = allowCommands;
+  commandsSwitch.title = allowCommands
+    ? 'Commands on: the model can run programs (no shell, 60s limit) in the project folder.'
+    : 'Commands off: the model can read, search, edit, and commit, but not run programs.';
+}
+
+if (commandsToggle) {
+  commandsToggle.addEventListener('change', async () => {
+    allowCommands = commandsToggle.checked;
+    showCommandsState();
+    if (!currentChatId) return;
+    const resp = await fetch(`${CHAT_API}/chats/${currentChatId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ allow_commands: allowCommands }),
+    }).catch(() => null);
+    if (!resp || !resp.ok) { allowCommands = false; showCommandsState(); }
+  });
+}
+
 // ── Attachments ───────────────────────────────────────────────────────────────
 attachBtn.addEventListener('click', () => attachInput.click());
 
@@ -774,6 +882,7 @@ if (window.visualViewport) {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 (async () => {
+  if (CODE_MODE) await loadProjects();
   await loadModels();
   await loadChatList();
 })();

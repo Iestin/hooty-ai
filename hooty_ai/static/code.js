@@ -471,12 +471,15 @@ function showTab(name, updateHash = true) {
   document.dispatchEvent(new CustomEvent('code-tab', {detail: name}));
 }
 
-document.querySelectorAll('.code-tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+// The Chat tab is its own page (the Chat app in project mode); the others switch in place.
+document.querySelectorAll('button.code-tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // Any other hash is a job id (the Jobs tab's own links).
 function followHash() {
   const hash = decodeURIComponent(location.hash.slice(1));
-  if (TABS.includes(hash)) {
+  if (hash === 'chat') {
+    location.replace(document.querySelector('a.code-tab-btn[data-tab="chat"]').href);
+  } else if (TABS.includes(hash)) {
     showTab(hash, false);
   } else {
     showTab('jobs', false);

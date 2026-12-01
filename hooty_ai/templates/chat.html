@@ -1,7 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Chat · Hooty{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}">{% endblock %}
+{% block body_class %}chat-page{% if code_mode %} code-chat{% endif %}{% endblock %}
 {% block content %}
+{% if code_mode %}
+<!-- Code's sub-tabs; this page is the Chat tab (chats that belong to a project) -->
+<div class="code-chat-tabs" role="tablist">
+  <a class="code-chat-tab" role="tab" href="{{ url_for('code_app.page') }}">Jobs</a>
+  <a class="code-chat-tab" role="tab" href="{{ url_for('code_app.page') }}#reviews">Reviews</a>
+  <a class="code-chat-tab active" role="tab" aria-selected="true" href="{{ url_for('code_app.chat_page') }}">Chat</a>
+</div>
+{% endif %}
+<div class="app-shell">
 <div class="app">
 
   <!-- Sidebar overlay (mobile tap-to-close) -->
@@ -13,6 +23,16 @@
       <span class="logo"><span class="logo-dot"></span>Chats</span>
       <button class="new-chat-btn" id="new-chat-btn">+ New</button>
     </div>
+
+    {% if code_mode %}
+    <div class="model-wrap project-wrap">
+      <div class="model-label">Account · Project</div>
+      <div class="project-pickers">
+        <select id="project-account" aria-label="Account"><option value="">Loading…</option></select>
+        <select id="project-name" aria-label="Project"><option value="">Choose a project</option></select>
+      </div>
+    </div>
+    {% endif %}
 
     <div class="model-wrap">
       <div class="model-label">Model</div>
@@ -43,9 +63,15 @@
     <!-- Messages -->
     <div class="messages" id="messages">
       <div class="empty-state" id="empty-state">
+        {% if code_mode %}
+        <div class="empty-state-icon">⌨</div>
+        <div class="empty-state-title">Chat about a project</div>
+        <div class="empty-state-sub">Choose a project and a model with tools, then click "New". The model can read, search, and edit the project's files and make local git commits.</div>
+        {% else %}
         <div class="empty-state-icon">💬</div>
         <div class="empty-state-title">Start a conversation</div>
         <div class="empty-state-sub">Select a model, then click "New" or choose a previous chat from the sidebar.</div>
+        {% endif %}
       </div>
     </div>
 
@@ -63,12 +89,21 @@
           <span class="switch-label">Tools</span>
         </label>
         <a class="tools-help" href="{{ url_for('api.help_page') }}#tools" target="_blank" title="What are tools?" aria-label="What are tools?">?</a>
+        {% if code_mode %}
+        <label class="tools-switch commands-switch" id="commands-switch">
+          <input type="checkbox" id="commands-toggle" role="switch">
+          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          <span class="switch-label"><span class="label-long">Allow commands</span><span class="label-short">Cmds</span></span>
+        </label>
+        <a class="tools-help" href="{{ url_for('api.help_page') }}#code-chat" target="_blank" title="What does Allow commands do?" aria-label="What does Allow commands do?">?</a>
+        {% endif %}
         <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
         <button class="stop-btn" id="stop-btn">■ Stop</button>
         <button class="send-btn" id="send-btn">Send</button>
       </div>
     </div>
   </main>
+</div>
 </div>
 
 <!-- Lightbox -->

@@ -65,4 +65,5 @@ def test_help_page(client, anonymous):
     assert page.status_code == 200
     assert b'id="tools"' in page.data
     assert b"Dry run" in page.data
+    assert b'id="code-chat"' in page.data and b'id="reviews"' in page.data
     assert anonymous.get("/help").status_code == 302  # behind the login like other pages

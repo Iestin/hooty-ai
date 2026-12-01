@@ -62,14 +62,25 @@ class ChatService:
             return error_response(e.message, e.status)
         return self._respond(chunks, stream=body.get("stream", True))
 
-    def stream(self, body: dict, events: bool = False, use_tools: bool = True) -> Iterator[dict]:
+    def stream(
+        self,
+        body: dict,
+        events: bool = False,
+        use_tools: bool = True,
+        toolbox: ToolBox | None = None,
+        system_extra: str = "",
+    ) -> Iterator[dict]:
         """Validate a chat request and return its stream of Ollama chunks.
 
         Raises ChatRequestError right away for bad requests. With ``events=True``, the
         stream also carries ``{"hooty_event": {...}}`` items announcing tool calls and
         results, for Hooty's own Chat app; Ollama API clients never see them.
         ``use_tools=False`` turns tools and context injection off for this request.
+        ``toolbox`` replaces the tools offered to tool-calling models for this one request
+        (Code's project chats pass one with the project tools added), and
+        ``system_extra`` is added to the system prompt.
         """
+        toolbox = toolbox or self.toolbox
         messages = body.get("messages")
         if not isinstance(messages, list):
             raise ChatRequestError("'messages' must be a list")
@@ -91,13 +102,15 @@ class ChatService:
         extra = ""
         if tools_on and not client_has_tools and not use_our_tools:
             extra = enhance.build_context(
-                self.toolbox,
+                self.toolbox,  # injected context always uses the normal tools
                 _last_user_text(messages),
                 auto_search=self.settings.get("search", "enabled")
                 and self.settings.get("search", "auto_search"),
                 max_chars=self._context_budget(body, profile),
             )
 
+        if system_extra:
+            extra = f"{system_extra}\n\n{extra}" if extra else system_extra
         request = dict(body)
         request["messages"] = with_system_prompt(
             messages, build_system_prompt(self.settings, extra)
@@ -105,16 +118,19 @@ class ChatService:
         request = _apply_model_defaults(request, profile)
 
         if use_our_tools:
-            return self._tool_rounds(request, events)
+            return self._tool_rounds(request, events, toolbox)
         return self.client.stream_json("/api/chat", request)
 
-    def _tool_rounds(self, request: dict, events: bool = False) -> Iterator[dict]:
+    def _tool_rounds(
+        self, request: dict, events: bool = False, toolbox: ToolBox | None = None
+    ) -> Iterator[dict]:
         """Let the model call tools, streaming its text to the client as it goes.
 
         Each round streams one model reply. Text is forwarded immediately. If the reply
         ends with tool calls, we run them, add the results, and start another round.
         The last allowed round offers no tools, so the model must answer in text.
         """
+        toolbox = toolbox or self.toolbox
         messages = list(request["messages"])
         max_rounds = int(self.settings.get("tools", "max_rounds"))
         seen_calls: set[str] = set()
@@ -124,7 +140,7 @@ class ChatService:
             offer_tools = not force_answer and round_number < max_rounds
             round_request = {**request, "messages": messages}
             if offer_tools:
-                round_request["tools"] = self.toolbox.definitions()
+                round_request["tools"] = toolbox.definitions()
 
             text, tool_calls = "", []
             for chunk in self.client.stream_json("/api/chat", round_request):
@@ -153,7 +169,7 @@ class ChatService:
                     seen_calls.add(signature)
                     if events:
                         yield {"hooty_event": {"tool_call": {"name": name, "args": args}}}
-                    result = self.toolbox.run(name, args)
+                    result = toolbox.run(name, args)
                     if events:
                         yield {"hooty_event": {"tool_result": {"name": name, "result": result}}}
                 messages.append({"role": "tool", "tool_name": name, "content": result})
