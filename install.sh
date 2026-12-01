@@ -1,7 +1,13 @@
 #!/bin/bash
 # hooty-ai install script
-# Sets up venv, installs dependencies, creates LaunchAgent for port 7840
+# macOS: sets up a venv, installs hooty-ai, and registers a LaunchAgent so it starts on login.
+# Linux/Windows: see "Running as a service" in the README.
 set -e
+
+if [ "$(uname)" != "Darwin" ]; then
+    echo "This installer is for macOS. On Linux, see \"Running as a service\" in the README." >&2
+    exit 1
+fi
 
 HOOTY_DIR="$(cd "$(dirname "$0")" && pwd)"
 VENV_DIR="$HOOTY_DIR/.venv"
@@ -59,8 +65,7 @@ cat > "$PLIST_PATH" <<PLIST
 
     <key>ProgramArguments</key>
     <array>
-        <string>${VENV_DIR}/bin/python</string>
-        <string>${HOOTY_DIR}/app.py</string>
+        <string>${VENV_DIR}/bin/hooty-ai</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -82,6 +87,8 @@ cat > "$PLIST_PATH" <<PLIST
     <dict>
         <key>PATH</key>
         <string>/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin</string>
+        <key>HOOTY_DATA_DIR</key>
+        <string>${HOOTY_DIR}/data</string>
     </dict>
 </dict>
 </plist>
@@ -102,5 +109,6 @@ echo "    Stop:     launchctl bootout gui/\$(id -u)/$PLIST_NAME"
 echo "    Start:    launchctl bootstrap gui/\$(id -u) $PLIST_PATH"
 echo "    Log:      tail -f $HOOTY_DIR/hooty-ai.log"
 echo ""
-echo "  Manual run: cd $HOOTY_DIR && .venv/bin/python app.py"
+echo "  Manual run: $VENV_DIR/bin/hooty-ai"
+echo "  Settings:   $HOOTY_DIR/data/hooty.yaml (see hooty.example.yaml)"
 echo ""
