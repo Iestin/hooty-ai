@@ -33,7 +33,7 @@ A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your loc
 - **Smart routing.** `GET /api/route?message=...` picks a model by task type (coding, vision, reasoning, chat).
 - **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in Manage.
 - **Knowledge base.** Upload notes, docs, code, or PDFs; models search them when you ask about your documents (SQLite full-text search, no extra services).
-- **Code.** Give it a task (a prompt, a Markdown file, or a GitHub/GitLab issue) and it plans, drafts, reviews, commits, and opens a pull request. Jobs keep running when you close the browser. **Reviews** lets Claude review open pull requests, fix the feedback, and merge.
+- **Code.** Give it a task (a prompt, a Markdown file, or a GitHub/GitLab issue) and it plans, drafts, reviews, commits, and opens a pull request. Jobs keep running when you close the browser. **Reviews** lets Claude review open pull requests, fix the feedback, and merge. A **coding chat** lets a local model read, search, edit, and commit in a project.
 - **Manage.** Models, the system prompt, routing, memories, documents, and Code's accounts and prompts in one place.
 - **One config file.** `hooty.yaml` with environment variable overrides.
 
@@ -141,7 +141,7 @@ task (prompt · tasks.md · issue)
 
 On the **Code** page, pick an account and project, describe the task, and start a job. The log streams live; you can stop, retry, or remove jobs. **Plan** mode instead breaks a big feature into issues and/or a `tasks.md`. Options: **Dry run** (plan only), **Skip PR**, and **Local only** (a "senior" Ollama model replaces Claude; it's also the fallback when Claude is unavailable). **+ New project** and **Clone project** set up repos.
 
-The Code page has sub-tabs, which you can link to: **Jobs** (`/code`) and **Reviews** (`/code#reviews`).
+The Code page has sub-tabs, which you can link to: **Jobs** (`/code`), **Reviews** (`/code#reviews`), and **Chat** (`/code/chat`).
 
 **Reviews.** Pick an account and project to list its open pull requests (GitHub and GitLab through `gh`/`glab`, Bitbucket through its REST API). Open one to see its diff, then:
 
@@ -149,6 +149,17 @@ The Code page has sub-tabs, which you can link to: **Jobs** (`/code`) and **Revi
 - **Post review** as a comment, approval, or change request.
 - **Fix with Claude** checks out the PR branch, lets Claude address the review and comments and commit, pushes the branch, and switches the project back to the branch it was on. It refuses to start if the project has uncommitted changes.
 - **Merge** with a merge commit (the default), squash, or rebase, optionally deleting the branch.
+
+**Chat.** The Chat app, for one project at a time: pick an account and project in the sidebar, then chat with a local tool-calling model (e.g. `qwen3:8b`). These chats only appear here, never in the normal Chat tab, and only they get the project tools, on top of the usual ones (the project's `read_file` replaces the normal one in these chats):
+
+| Tool | What it does |
+|---|---|
+| `list_directory`, `read_file`, `search_code` | Look around the project |
+| `write_file`, `edit_file` (exact text replace) | Change files (not inside `.git`) |
+| `git_status`, `git_diff`, `git_commit` | Local git; it never pushes, and repo hooks are skipped |
+| `run_command` | Runs a program in the project. **Off by default** per chat: turn on **Allow commands** to offer it |
+
+Every path is resolved inside the project first, so `..`, absolute paths, and symlinks can't leave it. `run_command` runs without a shell (`shlex.split`, so no pipes or `&&`), stops after 60 seconds, returns at most ~10 KB of output, and gets only a minimal environment (`PATH`, `HOME`, locale; no tokens or Hooty settings). These tools are never offered on the Ollama-compatible `/api/chat` or in normal chats.
 
 **Accounts.** Each account (e.g. `personal`, `work`) has its own logins and projects:
 
@@ -227,6 +238,7 @@ Code uses the Ollama URL from Hooty's settings.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
+- **The coding chat's tools are confined to the project** (see Code → Chat above); running commands is off until you switch it on for a chat.
 - **Code runs Claude Code with `--dangerously-skip-permissions`** in the chosen project, so it can run commands there without asking. Only point it at repos you trust. Files written by local models must stay inside the project (paths are resolved first, so `..` and symlinks can't escape), and account, project, and job names from the browser are checked before they're used as paths. Reviews check PR numbers, review types, and merge methods against fixed lists, and pass review text to `gh`/`glab` as a single argument (never through a shell).
 
 ## Running as a service
@@ -281,7 +293,7 @@ hooty_ai/
   ollama.py       HTTP client for Ollama
   prompts.py      System prompt and timezone handling
   tools/          One module per tool group, registered with @tool
-  chat_app.py     Chat app: chat storage and streaming to the browser
+  chat_app.py     Chat app: chat storage (incl. project chats) and streaming to the browser
   code/           Code: the pipeline behind `hooty-ai conduct` and the Code app
     pipeline.py   The run: plan, branch, agents, review, commit (and the CLI options)
     planning.py   Task sources, plans, and reading JSON from model replies
@@ -289,12 +301,13 @@ hooty_ai/
     agents.py     Local Ollama agents and the senior-model fallback
     claude.py     Running Claude Code (and streaming it, with keep-alives)
     reviews.py    PR reviews: Claude's review and fix prompts, the fix flow, saved drafts
+    chat_tools.py The coding chat's project tools (own registry, only for project chats)
     git_ops.py    Git commands
     platforms.py  GitHub, GitLab, Bitbucket: issues, PRs (list, view, review, merge), repos, logins
     paths.py      Credential folders, finding programs, safe paths
     jobs.py       Background jobs (tmux or a detached process) and their logs
     requirements.py  Which programs Code needs, for the setup guidance
-    web.py        The /code page (Jobs and Reviews tabs) and its API
+    web.py        The /code page (Jobs and Reviews tabs), /code/chat, and the Code API
   templates/      base.html (top nav), chat.html, code.html, manage.html
   static/         Per-page CSS/JS; vendor/ holds marked + DOMPurify for Markdown
 ```
