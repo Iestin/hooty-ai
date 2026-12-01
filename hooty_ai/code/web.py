@@ -14,7 +14,7 @@ from flask import Blueprint, Response, current_app, jsonify, render_template, re
 
 from ..chat import error_response
 from ..settings import Settings
-from . import paths, platforms, requirements
+from . import paths, platforms, requirements, reviews
 from .jobs import JobRunner, JobStore
 from .pipeline import CodeConfig, load_run_config
 from .prompts import PromptContext
@@ -32,6 +32,7 @@ class CodeService:
     config: CodeConfig
     store: JobStore
     runner: JobRunner
+    reviews: reviews.ReviewStore
 
     @property
     def projects_dir(self) -> Path:
@@ -46,7 +47,8 @@ def create_code_service(settings: Settings) -> CodeService:
     data_dir = settings.data_dir.resolve() / "code"
     store = JobStore(data_dir / "runs")
     runner = JobRunner(store, cwd=PACKAGE_ROOT, tmux=paths.find_bin("tmux"))
-    return CodeService(settings, CodeConfig(data_dir, settings.get("ollama", "url")), store, runner)
+    config = CodeConfig(data_dir, settings.get("ollama", "url"))
+    return CodeService(settings, config, store, runner, reviews.ReviewStore(data_dir / "reviews"))
 
 
 def service() -> CodeService:
@@ -587,3 +589,170 @@ def _clone_steps(account: str, repo: str, account_dir: Path) -> Iterator[str]:
     else:
         yield _sse({"line": f"ERROR: Clone failed (exit {code})"})
     yield _sse({"done": True, "ok": code == 0})
+
+
+# ── Pull request reviews ─────────────────────────────────────────────
+
+
+def _review_project(account: str, project: str) -> Path | Response:
+    """The project folder for a review route, or an error response."""
+    if not _known_account(account):
+        return error_response("Account not found", 404)
+    if not is_name(project):
+        return error_response("Invalid project name")
+    project_dir = service().projects_dir / account / project
+    if not project_dir.is_dir():
+        return error_response("Project not found", 404)
+    return project_dir
+
+
+def _pr_number(number: int) -> Response | None:
+    return None if 0 < number < 2**31 else error_response("Invalid pull request number")
+
+
+def _stream_events(events: Iterator[dict | None]) -> Iterator[str]:
+    for event in events:
+        yield ": keep-alive\n\n" if event is None else _sse(event)
+
+
+@code_app.route("/api/prs/<account>/<project>")
+def list_prs(account: str, project: str):
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    try:
+        return jsonify(platforms.list_pull_requests(account, project_dir))
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>")
+def get_pr(account: str, project: str, number: int):
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    if bad := _pr_number(number):
+        return bad
+    try:
+        return jsonify(platforms.get_pull_request(account, project_dir, number))
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+
+
+def _claude_missing() -> Response | None:
+    if paths.find_bin("claude"):
+        return None
+    return error_response("Claude Code isn't installed. See the setup steps on the Code page.")
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/review", methods=["POST"])
+def review_pr(account: str, project: str, number: int):
+    """Stream Claude's review of the PR (fetched here, not taken from the request)."""
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    if bad := _pr_number(number) or _claude_missing():
+        return bad
+    try:
+        instructions = reviews.clean_text(
+            _body().get("instructions"), reviews.MAX_INSTRUCTIONS, "instructions"
+        )
+        pr = platforms.get_pull_request(account, project_dir, number)
+    except reviews.ReviewRequestError as e:
+        return error_response(str(e))
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+    prompt = reviews.review_prompt(pr, instructions, reviews.project_context(project_dir))
+    return _event_stream(_stream_events(reviews.stream_review(prompt, project_dir, account)))
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/fix", methods=["POST"])
+def fix_pr(account: str, project: str, number: int):
+    """Stream Claude fixing the review feedback on the PR branch, then push it."""
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    if bad := _pr_number(number) or _claude_missing():
+        return bad
+    body = _body()
+    try:
+        review_text = reviews.clean_text(
+            body.get("review_text"), reviews.MAX_REVIEW_TEXT, "review_text"
+        )
+        comments = reviews.clean_comments(body.get("comments"))
+    except reviews.ReviewRequestError as e:
+        return error_response(str(e))
+    if not review_text and not comments:
+        return error_response("No feedback to address")
+    try:
+        pr = platforms.get_pull_request(account, project_dir, number)
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+    prompt = reviews.fix_prompt(pr, review_text, comments, reviews.project_context(project_dir))
+    return _event_stream(_stream_events(reviews.stream_fix(account, project_dir, pr, prompt)))
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/submit", methods=["POST"])
+def submit_pr_review(account: str, project: str, number: int):
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    if bad := _pr_number(number):
+        return bad
+    body = _body()
+    event = str(body.get("event", "COMMENT"))
+    if event not in platforms.REVIEW_EVENTS:
+        return error_response("Unknown review type")
+    try:
+        comment = reviews.clean_text(body.get("comment"), reviews.MAX_REVIEW_TEXT, "comment")
+    except reviews.ReviewRequestError as e:
+        return error_response(str(e))
+    if not comment:
+        return error_response("Write the review first")
+    try:
+        note = platforms.submit_review(account, project_dir, number, comment, event)
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+    return jsonify({"ok": True, "note": note})
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/merge", methods=["POST"])
+def merge_pr(account: str, project: str, number: int):
+    project_dir = _review_project(account, project)
+    if isinstance(project_dir, Response):
+        return project_dir
+    if bad := _pr_number(number):
+        return bad
+    body = _body()
+    method = str(body.get("method", "merge"))
+    if method not in platforms.MERGE_METHODS:
+        return error_response("Choose merge, squash, or rebase")
+    delete_branch = body.get("delete_branch", True)
+    if not isinstance(delete_branch, bool):
+        return error_response("delete_branch must be true or false")
+    try:
+        platforms.merge_pull_request(account, project_dir, number, method, delete_branch)
+    except platforms.PullRequestError as e:
+        return error_response(e.message, e.status)
+    return jsonify({"ok": True})
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/review-data")
+def get_review_data(account: str, project: str, number: int):
+    if not _known_account(account) or not is_name(project):
+        return error_response("Project not found", 404)
+    if bad := _pr_number(number):
+        return bad
+    return jsonify(service().reviews.load(account, project, number))
+
+
+@code_app.route("/api/prs/<account>/<project>/<int:number>/review-data", methods=["PUT"])
+def save_review_data(account: str, project: str, number: int):
+    if not _known_account(account) or not is_name(project):
+        return error_response("Project not found", 404)
+    if bad := _pr_number(number):
+        return bad
+    try:
+        return jsonify(service().reviews.save(account, project, number, _body()))
+    except reviews.ReviewRequestError as e:
+        return error_response(str(e))
