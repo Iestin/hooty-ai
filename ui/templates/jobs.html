@@ -160,6 +160,10 @@
     border-color: var(--danger); color: var(--danger);
   }
   .stop-btn:hover { opacity: 0.7; }
+  .retry-btn {
+    border-color: var(--warn); color: var(--warn);
+  }
+  .retry-btn:hover { opacity: 0.7; }
   .remove-btn {
     border-color: transparent; color: var(--text-dim);
   }
@@ -253,6 +257,7 @@
       <span class="detail-title" id="detail-title"></span>
       <div class="detail-actions">
         <button class="action-btn stop-btn" id="detail-stop" style="display:none">Stop</button>
+        <button class="action-btn retry-btn" id="detail-retry" style="display:none">Retry</button>
         <button class="action-btn remove-btn" id="detail-remove" style="display:none">Remove</button>
         <button class="action-btn" id="detail-copy">Copy</button>
       </div>
@@ -417,10 +422,12 @@
       document.getElementById('detail-title').textContent =
         `${job.project || '?'} — ${job.source_summary || ''}`;
 
-      // Show/hide stop and remove buttons
+      // Show/hide stop, retry, and remove buttons
       const stopBtn = document.getElementById('detail-stop');
+      const retryBtn = document.getElementById('detail-retry');
       const removeBtn = document.getElementById('detail-remove');
       stopBtn.style.display = job.status === 'running' ? '' : 'none';
+      retryBtn.style.display = job.status !== 'running' ? '' : 'none';
       removeBtn.style.display = job.status !== 'running' ? '' : 'none';
     } catch(e) {}
 
@@ -541,6 +548,27 @@
     btn.textContent = 'Stop';
     btn.disabled = false;
     btn.style.display = 'none';
+  });
+
+  // ── Retry button ──
+  document.getElementById('detail-retry').addEventListener('click', async () => {
+    if (!currentJobId) return;
+    const btn = document.getElementById('detail-retry');
+    btn.textContent = 'Retrying...';
+    btn.disabled = true;
+    try {
+      const resp = await fetch(BASE + '/api/jobs/' + currentJobId + '/retry', { method: 'POST' });
+      const data = await resp.json();
+      if (data.ok) {
+        openJob(data.job_id);
+      } else {
+        btn.textContent = data.error || 'Retry failed';
+        setTimeout(() => { btn.textContent = 'Retry'; btn.disabled = false; }, 2000);
+      }
+    } catch(e) {
+      btn.textContent = 'Retry failed';
+      setTimeout(() => { btn.textContent = 'Retry'; btn.disabled = false; }, 2000);
+    }
   });
 
   // ── Remove job ──

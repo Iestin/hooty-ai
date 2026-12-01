@@ -844,6 +844,50 @@ def api_job_stop(job_id):
     update_job_status(job_id, "error")
     return jsonify({"ok": True})
 
+
+@app.route("/api/jobs/<job_id>/retry", methods=["POST"])
+def api_job_retry(job_id):
+    """Re-launch a failed or completed job with the same command."""
+    original = get_job(job_id)
+    if not original:
+        return jsonify({"ok": False, "error": "Job not found"}), 404
+    if original.get("status") == "running":
+        return jsonify({"ok": False, "error": "Job is still running"}), 400
+
+    cmd_str = original.get("cmd")
+    if not cmd_str:
+        return jsonify({"ok": False, "error": "Original job has no command to retry"}), 400
+
+    # Create a new job that re-runs the same command
+    os.makedirs(RUNS_DIR, exist_ok=True)
+    new_id = generate_job_id()
+    log_path = os.path.join(RUNS_DIR, f"{new_id}.log")
+    session = tmux_session_name(new_id)
+
+    meta_path = os.path.join(RUNS_DIR, f"{new_id}.json")
+    with open(meta_path, "w") as f:
+        json.dump({
+            "id": new_id,
+            "project": original.get("project", ""),
+            "account": original.get("account", ""),
+            "mode": original.get("mode", "task"),
+            "source_summary": original.get("source_summary", ""),
+            "cmd": cmd_str,
+            "log": log_path,
+            "started": datetime.now().isoformat(),
+            "status": "running",
+            "retried_from": job_id,
+        }, f)
+
+    shell_cmd = f'{cmd_str} 2>&1 | tee {shlex.quote(log_path)}; echo "__ORCH_DONE__:${{PIPESTATUS[0]}}" >> {shlex.quote(log_path)}'
+    subprocess.run(
+        [_TMUX, "new-session", "-d", "-s", session, "bash", "-c", shell_cmd],
+        capture_output=True,
+    )
+
+    return jsonify({"ok": True, "job_id": new_id})
+
+
 # ─── Create / Clone routes ────────────────────────────────────────────────────
 
 @app.route("/create", methods=["POST"])
