@@ -5,3 +5,4 @@ runs/
 conversations/
 run_config.json
 .claude/
+reviews/
