@@ -44,10 +44,11 @@ git clone https://github.com/Iestin/hooty-ai.git
 cd hooty-ai
 python3 -m venv .venv
 .venv/bin/pip install -e '.[pdf]'   # [pdf] adds PDF support for the knowledge base
+.venv/bin/hooty-ai password   # choose the password for the web UI
 .venv/bin/hooty-ai
 ```
 
-Open <http://localhost:7840> to start chatting (Manage is in the top bar). The API works too:
+Open <http://localhost:7840>, sign in, and start chatting (Manage is in the top bar). The API works too:
 
 ```bash
 curl localhost:7840/api/chat -d '{
@@ -164,7 +165,8 @@ export OLLAMA_BASE=http://localhost:7840
 
 ## Security
 
-- **No authentication.** Ollama clients don't send credentials, so Hooty AI can't require them. By default it listens on your LAN (`0.0.0.0`). On networks you don't trust, set `HOOTY_HOST=127.0.0.1`.
+- **The web UI needs a password.** Chat, Manage, and their APIs require signing in. The password is set from the server's terminal with `hooty-ai password` (stored as a salted hash), so nobody on the network can claim it first. Repeated wrong guesses lock an address out for a minute, sessions use HTTP-only, SameSite cookies, and changing the password signs everyone out.
+- **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
