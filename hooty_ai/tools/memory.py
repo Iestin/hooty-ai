@@ -86,7 +86,10 @@ def format_memories(memories: list[dict]) -> str:
             "type": "string",
             "description": "Short label (e.g. 'preferred_units', 'dog_name', 'work_schedule')",
         },
-        "value": {"type": "string", "description": "The information to remember"},
+        "value": {
+            "type": "string",
+            "description": "The fact as a full sentence, e.g. 'My favourite colour is teal'",
+        },
     },
     required=("key", "value"),
 )

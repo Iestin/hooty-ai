@@ -23,8 +23,9 @@ Your apps (chat UIs, Code Conductor, scripts, ...)
 - **Zero model setup.** Capabilities (tools, vision, thinking) and context length are read from Ollama, not configured by hand.
 - **Streaming throughout.** Answers stream token by token, even when the model calls tools along the way.
 - **Smart routing.** `GET /api/route?message=...` picks a model by task type (coding, vision, reasoning, chat).
-- **Persistent memory.** Models can save and recall facts about you across conversations.
-- **Web dashboard.** Browse, pull, annotate, and delete models; edit the system prompt and routing table.
+- **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in the dashboard.
+- **Knowledge base.** Upload notes, docs, code, or PDFs; models search them when you ask about your documents (SQLite full-text search, no extra services).
+- **Web dashboard.** Manage models, the system prompt, routing, memories, and documents.
 - **One config file.** `hooty.yaml` with environment variable overrides.
 
 ## Quick start
@@ -35,7 +36,7 @@ Requires Python 3.10+ and [Ollama](https://ollama.com) with at least one model (
 git clone https://github.com/Iestin/hooty-ai.git
 cd hooty-ai
 python3 -m venv .venv
-.venv/bin/pip install -e .
+.venv/bin/pip install -e '.[pdf]'   # [pdf] adds PDF support for the knowledge base
 .venv/bin/hooty-ai
 ```
 
@@ -63,7 +64,7 @@ Every `/api/chat` request goes through the same steps:
 | Model | Strategy |
 |---|---|
 | Supports tool calling (e.g. `qwen3`, `cogito`) | **Tool loop.** The model gets tool definitions. Its text streams to you as it's generated; when it calls a tool, Hooty AI runs it, adds the result, and continues. Repeated calls and unknown tools are caught, and the last round offers no tools so the model must answer. |
-| No tool calling (e.g. `gemma3`) | **Context injection.** Hooty AI looks for clear signals in your message (time-sensitive words, math, URLs, file paths you ask about), runs those tools first, and adds the results to the system prompt, capped at ~25% of the context window. |
+| No tool calling (e.g. `gemma3`) | **Context injection.** Hooty AI looks for clear signals in your message (time-sensitive words, math, URLs, file paths or documents you ask about, "remember that…"), runs those tools first, and adds the results to the system prompt, capped at ~25% of the context window. |
 | Client sent its own `tools` | **Pass-through.** The client runs its own tools, so Hooty AI forwards them untouched. |
 
 Responses are always streamed from Ollama. With `"stream": false`, the chunks are merged into one reply, exactly like Ollama does.
@@ -77,7 +78,8 @@ Responses are always streamed from Ollama. With `"stream": false`, the chunks ar
 | `get_current_datetime` | Date, time, and timezone (uses `user.timezone` if set) |
 | `calculate` | Math via a parser, never `eval` |
 | `read_file`, `list_files` | Local files, only inside `files.allowed_paths` |
-| `memory_store`, `memory_search`, `memory_delete` | Persistent facts in `data/memory.json` |
+| `memory_store`, `memory_search`, `memory_delete` | Facts about you, saved only when you ask (`data/memory.json`) |
+| `search_knowledge` | Searches your uploaded documents (offered once you've uploaded some) |
 | `python_execute` | Runs Python in a restricted subprocess. **Off by default.** |
 
 ## Configuration
@@ -141,6 +143,9 @@ export OLLAMA_BASE=http://localhost:7840
 | `GET /api/models/status` | Models currently loaded in memory |
 | `GET /api/route?message=...` | Pick a model (`&task=coding` to skip detection, `&images=true` for vision) |
 | `GET`/`PUT /api/rules` | Read or change dashboard-editable settings |
+| `GET`/`POST /api/memory`, `DELETE /api/memory/<key>` | List, add, or forget memories |
+| `GET`/`POST /api/knowledge`, `DELETE /api/knowledge/<id>` | List, upload (multipart `file`), or remove documents |
+| `GET /api/knowledge/search?q=...` | Search documents directly |
 
 ## Security
 
@@ -194,6 +199,7 @@ hooty_ai/
   app.py          Flask app factory and HTTP routes
   chat.py         Chat pipeline: system prompt, tool loop, streaming
   enhance.py      Context injection for models without tool calling
+  knowledge.py    Document store and full-text search (SQLite FTS5)
   registry.py     Installed models, capabilities from Ollama, user notes
   router.py       Task detection and model routing
   settings.py     hooty.yaml + env vars

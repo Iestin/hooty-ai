@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from hooty_ai.app import create_app
+from hooty_ai.knowledge import KnowledgeBase
 from hooty_ai.ollama import OllamaClient
 from hooty_ai.settings import Settings
 from hooty_ai.tools import MemoryStore, ToolBox, ToolContext
@@ -51,4 +52,7 @@ def client(app):
 
 @pytest.fixture
 def toolbox(settings, tmp_path) -> ToolBox:
-    return ToolBox(ToolContext(settings, MemoryStore(tmp_path / "memory.json")))
+    context = ToolContext(
+        settings, MemoryStore(tmp_path / "memory.json"), KnowledgeBase(tmp_path / "knowledge.db")
+    )
+    return ToolBox(context)
