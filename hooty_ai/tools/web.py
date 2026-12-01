@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 
 import httpx
 
@@ -12,6 +13,10 @@ from .base import ToolContext, tool
 log = logging.getLogger(__name__)
 
 TIMEOUT = 10
+
+# duckduckgo_search pulls in urllib3, which warns about optional SOCKS proxy support
+# that Hooty never uses. Hide just that warning so the logs stay readable.
+warnings.filterwarnings("ignore", message="SOCKS support in urllib3")
 
 try:
     from duckduckgo_search import DDGS

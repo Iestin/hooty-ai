@@ -8,7 +8,6 @@ import getpass
 import logging
 import sys
 
-from .auth import hash_password
 from .code import pipeline
 from .settings import Settings
 
@@ -44,6 +43,8 @@ def conduct(args: argparse.Namespace) -> int:
 
 
 def set_password() -> int:
+    from .auth import hash_password  # imported here so this command stays light
+
     settings = Settings.load()
     first = getpass.getpass("New password: ")
     if first != getpass.getpass("Repeat it: "):

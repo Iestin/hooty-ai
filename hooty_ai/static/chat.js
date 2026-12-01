@@ -256,7 +256,7 @@ async function openChat(id) {
   }
 
   toolsEnabled = chat.tools_enabled ?? chat.web_search ?? true;
-  toolsToggleBtn.classList.toggle('active', toolsEnabled);
+  showToolsState();
 
   renderMessages(chat.messages);
   inputArea.classList.remove('hidden');
@@ -669,9 +669,18 @@ document.getElementById('rename-input').addEventListener('keydown', e => {
 });
 
 // ── Tools toggle ──────────────────────────────────────────────────────────────
+/** Tools let the model search the web, calculate, read documents, and use memory. */
+function showToolsState() {
+  toolsToggleBtn.classList.toggle('active', toolsEnabled);
+  toolsToggleBtn.textContent = toolsEnabled ? 'Tools: on' : 'Tools: off';
+  toolsToggleBtn.title = toolsEnabled
+    ? 'Tools on: the model can search the web, calculate, read your documents, and use memory. Click to turn off.'
+    : 'Tools off: the model answers from its own knowledge only. Click to turn on.';
+}
+
 toolsToggleBtn.addEventListener('click', () => {
   toolsEnabled = !toolsEnabled;
-  toolsToggleBtn.classList.toggle('active', toolsEnabled);
+  showToolsState();
   if (currentChatId) {
     fetch(`${CHAT_API}/chats/${currentChatId}`, {
       method: 'PATCH',
