@@ -20,6 +20,7 @@ from . import router
 from .auth import init_auth
 from .chat import ChatService, error_response
 from .chat_app import ChatStore, chat_app
+from .code.web import code_app, create_code_service
 from .knowledge import KnowledgeBase, KnowledgeError
 from .ollama import OllamaClient, OllamaError
 from .registry import ModelRegistry
@@ -53,9 +54,11 @@ def create_app(settings: Settings | None = None, client: OllamaClient | None = N
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
     app.extensions["hooty"] = Hooty(settings, client, registry, toolbox, chat)
     app.extensions["hooty_chats"] = ChatStore(settings.data_dir / "chats")
+    app.extensions["hooty_code"] = create_code_service(settings)
     init_auth(app, settings.data_dir, settings.get("auth", "session_days"))
     app.register_blueprint(api)
     app.register_blueprint(chat_app)
+    app.register_blueprint(code_app)
     return app
 
 
