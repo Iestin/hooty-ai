@@ -6,7 +6,6 @@ import re
 import models
 import rules
 
-
 # Keywords that hint at task type (used for auto-detection)
 _CODING_PATTERNS = re.compile(
     r"\b(code|function|implement|refactor|debug|fix bug|syntax|compile|"
