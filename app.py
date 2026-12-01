@@ -1,20 +1,20 @@
 """hooty-ai — Centralized Model Management Service.
 
 Flask app: API routes + dashboard at port 7840.
-Sits between projects (Cove Chat, Code Conductor) and Ollama.
+Sits between Ollama clients (chat UIs, Code Conductor, etc.) and Ollama.
 """
+
 from __future__ import annotations
 
-import json
 import logging
 
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, jsonify, render_template, request
 
 import models
-import rules
-import router
 import proxy
-from config import HOST, PORT, OLLAMA_BASE
+import router
+import rules
+from config import HOST, OLLAMA_BASE, PORT
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,6 +27,7 @@ app = Flask(__name__)
 
 # ── Dashboard ────────────────────────────────────────────────────────
 
+
 @app.route("/")
 def dashboard():
     return render_template("index.html")
@@ -34,19 +35,23 @@ def dashboard():
 
 # ── Health ───────────────────────────────────────────────────────────
 
+
 @app.route("/api/health")
 def health():
     ollama_ok = bool(models.fetch_ollama_models())
     active = models.get_all()
-    return jsonify({
-        "status": "ok" if ollama_ok else "degraded",
-        "ollama": "connected" if ollama_ok else "unreachable",
-        "ollama_url": OLLAMA_BASE,
-        "models_count": len(active),
-    })
+    return jsonify(
+        {
+            "status": "ok" if ollama_ok else "degraded",
+            "ollama": "connected" if ollama_ok else "unreachable",
+            "ollama_url": OLLAMA_BASE,
+            "models_count": len(active),
+        }
+    )
 
 
 # ── Model Management ────────────────────────────────────────────────
+
 
 @app.route("/api/models")
 def api_models():
@@ -111,6 +116,7 @@ def api_models_sync():
 
 # ── Routing ──────────────────────────────────────────────────────────
 
+
 @app.route("/api/route")
 def api_route():
     task_type = request.args.get("task", None)
@@ -121,6 +127,7 @@ def api_route():
 
 
 # ── Rules ────────────────────────────────────────────────────────────
+
 
 @app.route("/api/rules")
 def api_rules_get():
@@ -135,6 +142,7 @@ def api_rules_update():
 
 
 # ── Proxy (Ollama-compatible) ────────────────────────────────────────
+
 
 @app.route("/api/chat", methods=["POST"])
 def api_chat():
@@ -161,6 +169,7 @@ def api_show():
 
 # ── Startup ──────────────────────────────────────────────────────────
 
+
 def init_app():
     """Initialize registries on startup."""
     log.info("Initializing hooty-ai...")
@@ -169,7 +178,6 @@ def init_app():
     log.info("Ready. Ollama: %s", OLLAMA_BASE)
 
 
-init_app()
-
 if __name__ == "__main__":
+    init_app()
     app.run(host=HOST, port=PORT, debug=False, threaded=True)

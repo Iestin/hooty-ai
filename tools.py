@@ -1,39 +1,46 @@
 """Tools — web search, datetime, calculate, read_webpage, local files for hooty-ai."""
+
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import logging
 import math
 import operator
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from config import (
-    BRAVE_API_KEY, SEARCH_TIMEOUT, MEMORY_FILE, MAX_MEMORIES,
-    PYTHON_TIMEOUT, PYTHON_OUTPUT_CAP,
-)
 import rules
+from config import (
+    BRAVE_API_KEY,
+    MAX_MEMORIES,
+    MEMORY_FILE,
+    PYTHON_OUTPUT_CAP,
+    PYTHON_TIMEOUT,
+    SEARCH_TIMEOUT,
+)
 
 log = logging.getLogger(__name__)
 
 # ── Optional dependencies ─────────────────────────────────────────
 try:
     from duckduckgo_search import DDGS as _DDGS
+
     _DDG_AVAILABLE = True
 except ImportError:
     _DDG_AVAILABLE = False
 
 try:
     import trafilatura
+
     _TRAFILATURA = True
 except ImportError:
     _TRAFILATURA = False
@@ -184,7 +191,10 @@ TOOL_DEFS = [
                 "properties": {
                     "key": {
                         "type": "string",
-                        "description": "Short label for the memory (e.g. 'preferred_units', 'dog_name', 'work_schedule')",
+                        "description": (
+                            "Short label for the memory "
+                            "(e.g. 'preferred_units', 'dog_name', 'work_schedule')"
+                        ),
                     },
                     "value": {
                         "type": "string",
@@ -263,6 +273,7 @@ TOOL_DEFS = [
 
 # ── Tool implementations ──────────────────────────────────────────
 
+
 def web_search(query: str, num_results: int = 5) -> str:
     """Run a web search via Brave (primary) or DuckDuckGo (fallback)."""
     num_results = max(1, min(num_results or 5, 10))
@@ -273,7 +284,10 @@ def web_search(query: str, num_results: int = 5) -> str:
         results = _ddg_search(query, num_results)
         source = "DuckDuckGo"
     if results is None:
-        return "[Web search unavailable. Neither Brave Search API nor DuckDuckGo are configured/working.]"
+        return (
+            "[Web search unavailable. Neither Brave Search API nor DuckDuckGo "
+            "are configured/working.]"
+        )
     if not results:
         return f'[No results found for: "{query}"]'
 
@@ -289,13 +303,15 @@ def web_search(query: str, num_results: int = 5) -> str:
 def get_current_datetime() -> str:
     """Return current date, time, and timezone."""
     now = datetime.now().astimezone()
-    return json.dumps({
-        "date": now.strftime("%Y-%m-%d"),
-        "time": now.strftime("%H:%M:%S"),
-        "day_of_week": now.strftime("%A"),
-        "timezone": str(now.tzinfo),
-        "iso": now.isoformat(),
-    })
+    return json.dumps(
+        {
+            "date": now.strftime("%Y-%m-%d"),
+            "time": now.strftime("%H:%M:%S"),
+            "day_of_week": now.strftime("%A"),
+            "timezone": str(now.tzinfo),
+            "iso": now.isoformat(),
+        }
+    )
 
 
 def calculate(expression: str) -> str:
@@ -309,7 +325,7 @@ def calculate(expression: str) -> str:
         if isinstance(result, float) and result == int(result) and abs(result) < 1e15:
             result = int(result)
         return f"{expression} = {result}"
-    except Exception as e:
+    except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError) as e:
         return f"Error evaluating '{expression}': {e}"
 
 
@@ -335,7 +351,7 @@ def read_webpage(url: str, max_chars: int = 5000) -> str:
                 text = text[:max_chars]
                 return f"Content from {url}:\n\n{text}"
             return f"[No readable content extracted from: {url}]"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - third-party parser; fall back to a raw fetch
             log.warning("trafilatura failed for %s: %s", url, e)
 
     # Fallback: raw fetch with basic cleanup
@@ -351,7 +367,7 @@ def read_webpage(url: str, max_chars: int = 5000) -> str:
         text = re.sub(r"\s+", " ", text).strip()
         text = text[:max_chars]
         return f"Content from {url} (raw extract):\n\n{text}"
-    except Exception as e:
+    except (OSError, ValueError) as e:
         return f"[Failed to fetch URL: {url} — {e}]"
 
 
@@ -365,13 +381,48 @@ _DEFAULT_ALLOWED_PATHS = [
 
 # Binary/unreadable extensions to skip
 _BINARY_EXTENSIONS = {
-    ".exe", ".bin", ".dll", ".so", ".dylib", ".o", ".a",
-    ".zip", ".gz", ".tar", ".bz2", ".xz", ".7z", ".rar",
-    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp", ".svg",
-    ".mp3", ".mp4", ".avi", ".mov", ".mkv", ".wav", ".flac",
-    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-    ".db", ".sqlite", ".sqlite3",
-    ".pyc", ".class", ".wasm",
+    ".exe",
+    ".bin",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".o",
+    ".a",
+    ".zip",
+    ".gz",
+    ".tar",
+    ".bz2",
+    ".xz",
+    ".7z",
+    ".rar",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".bmp",
+    ".ico",
+    ".webp",
+    ".svg",
+    ".mp3",
+    ".mp4",
+    ".avi",
+    ".mov",
+    ".mkv",
+    ".wav",
+    ".flac",
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".db",
+    ".sqlite",
+    ".sqlite3",
+    ".pyc",
+    ".class",
+    ".wasm",
 }
 
 
@@ -439,11 +490,14 @@ def read_file(path: str, max_chars: int = 5000) -> str:
         text = resolved.read_text(errors="replace")
     except PermissionError:
         return f"[Permission denied: {path}]"
-    except Exception as e:
+    except OSError as e:
         return f"[Error reading {path}: {e}]"
 
     if len(text) > max_chars:
-        return f"Contents of {resolved.name} (first {max_chars} chars of {len(text)}):\n\n{text[:max_chars]}\n\n[...truncated]"
+        return (
+            f"Contents of {resolved.name} (first {max_chars} chars of {len(text)}):"
+            f"\n\n{text[:max_chars]}\n\n[...truncated]"
+        )
     return f"Contents of {resolved.name}:\n\n{text}"
 
 
@@ -497,13 +551,14 @@ def _format_size(size_bytes: int) -> str:
 
 # ── Persistent memory ─────────────────────────────────────────────
 
+
 def _load_memories() -> list[dict]:
     """Load memories from JSON file."""
     if not MEMORY_FILE.exists():
         return []
     try:
         return json.loads(MEMORY_FILE.read_text()) or []
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.warning("Failed to load memory.json: %s", e)
         return []
 
@@ -532,18 +587,21 @@ def memory_store(key: str, value: str) -> str:
             old_value = mem["value"]
             mem["value"] = value
             mem["updated_at"] = now
+            _save_memories(memories)
             log.info("Memory updated: %s", key)
             return f"Updated memory '{key}' (was: {old_value})"
 
     if len(memories) >= MAX_MEMORIES:
         return f"[Memory full ({MAX_MEMORIES} entries). Delete some entries first.]"
 
-    memories.append({
-        "key": key,
-        "value": value,
-        "created_at": now,
-        "updated_at": now,
-    })
+    memories.append(
+        {
+            "key": key,
+            "value": value,
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
     _save_memories(memories)
     log.info("Memory stored: %s", key)
     return f"Remembered '{key}': {value}"
@@ -573,7 +631,8 @@ def memory_search(query: str) -> str:
             matches.append(mem)
 
     if not matches:
-        return f"[No memories matching '{query}'. Stored keys: {', '.join(m['key'] for m in memories)}]"
+        keys = ", ".join(m["key"] for m in memories)
+        return f"[No memories matching '{query}'. Stored keys: {keys}]"
 
     return _format_memories(matches)
 
@@ -610,16 +669,31 @@ def _format_memories(memories: list[dict]) -> str:
 
 # Modules blocked inside the sandbox
 _BLOCKED_MODULES = {
-    "os", "subprocess", "shutil", "pathlib", "glob",
-    "socket", "http", "urllib", "requests", "httpx",
-    "ftplib", "smtplib", "telnetlib",
-    "ctypes", "importlib", "runpy",
-    "signal", "multiprocessing", "threading",
-    "webbrowser", "antigravity",
+    "os",
+    "subprocess",
+    "shutil",
+    "pathlib",
+    "glob",
+    "socket",
+    "http",
+    "urllib",
+    "requests",
+    "httpx",
+    "ftplib",
+    "smtplib",
+    "telnetlib",
+    "ctypes",
+    "importlib",
+    "runpy",
+    "signal",
+    "multiprocessing",
+    "threading",
+    "webbrowser",
+    "antigravity",
 }
 
 # Sandbox wrapper that blocks dangerous imports
-_SANDBOX_PREFIX = '''
+_SANDBOX_PREFIX = """
 import builtins as _builtins
 _original_import = _builtins.__import__
 def _safe_import(name, *args, _blocked={blocked}, _orig=_builtins.__import__, **kwargs):
@@ -629,22 +703,21 @@ def _safe_import(name, *args, _blocked={blocked}, _orig=_builtins.__import__, **
     return _orig(name, *args, **kwargs)
 _builtins.__import__ = _safe_import
 del _builtins, _original_import, _safe_import
-'''
+"""
 
 
 def _set_sandbox_limits():
     """Set resource limits for the subprocess (Unix only)."""
     try:
         import resource
+
         # CPU time: 10 seconds hard limit
         resource.setrlimit(resource.RLIMIT_CPU, (PYTHON_TIMEOUT, PYTHON_TIMEOUT))
         # Max file size: 1MB (prevent writing huge files)
         resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
         # Max child processes: 0 (prevent fork bombs)
-        try:
+        with contextlib.suppress(ValueError, AttributeError):  # not on all platforms
             resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
-        except (ValueError, AttributeError):
-            pass  # Not available on all platforms
     except ImportError:
         pass  # resource module not available (Windows)
 
@@ -695,13 +768,23 @@ def python_execute(code: str) -> str:
 
     except subprocess.TimeoutExpired:
         return f"Error: Code execution timed out after {PYTHON_TIMEOUT} seconds"
-    except Exception as e:
+    except OSError as e:
         return f"Error executing code: {e}"
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_path)
-        except OSError:
-            pass
+
+
+def python_enabled() -> bool:
+    """Whether the opt-in python_execute tool is turned on in rules.yaml."""
+    return bool(rules.get().get("python", {}).get("enabled", False))
+
+
+def get_tool_defs() -> list[dict]:
+    """Return the tool definitions to offer the model, minus any disabled tools."""
+    if python_enabled():
+        return TOOL_DEFS
+    return [t for t in TOOL_DEFS if t["function"]["name"] != "python_execute"]
 
 
 def execute_tool(name: str, args: dict) -> str:
@@ -737,6 +820,10 @@ def execute_tool(name: str, args: dict) -> str:
     if name == "memory_delete":
         return memory_delete(key=args.get("key", ""))
     if name == "python_execute":
+        if not python_enabled():
+            return (
+                "[python_execute is disabled. Set python.enabled: true in rules.yaml to allow it.]"
+            )
         return python_execute(code=args.get("code", ""))
     return f"[Unknown tool: {name}]"
 
@@ -744,19 +831,37 @@ def execute_tool(name: str, args: dict) -> str:
 # ── Safe math evaluator (AST-based) ──────────────────────────────
 
 _SAFE_NAMES = {
-    "abs": abs, "round": round, "min": min, "max": max,
-    "sum": sum, "int": int, "float": float,
-    "pi": math.pi, "e": math.e,
-    "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
-    "log": math.log, "log10": math.log10, "log2": math.log2,
-    "ceil": math.ceil, "floor": math.floor, "pow": pow,
+    "abs": abs,
+    "round": round,
+    "min": min,
+    "max": max,
+    "sum": sum,
+    "int": int,
+    "float": float,
+    "pi": math.pi,
+    "e": math.e,
+    "sqrt": math.sqrt,
+    "sin": math.sin,
+    "cos": math.cos,
+    "tan": math.tan,
+    "log": math.log,
+    "log10": math.log10,
+    "log2": math.log2,
+    "ceil": math.ceil,
+    "floor": math.floor,
+    "pow": pow,
 }
 
 _SAFE_OPS = {
-    ast.Add: operator.add, ast.Sub: operator.sub,
-    ast.Mult: operator.mul, ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod,
-    ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos,
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
 }
 
 
@@ -804,17 +909,34 @@ def _safe_eval(node):
 
 # Patterns that suggest the user wants current / factual info
 _SEARCH_PATTERNS = [
-    r"\btoday\b", r"\btonight\b", r"\byesterday\b",
-    r"\bcurrent(ly)?\b", r"\blatest\b", r"\brecent(ly)?\b",
-    r"\bright now\b", r"\bthis (week|month|year)\b",
-    r"\bnews\b", r"\bheadline", r"\bbreaking\b",
-    r"\bwho (is|was|are)\b", r"\bwhat (is|was|are)\b",
-    r"\bwhen (is|was|did)\b", r"\bwhere (is|was)\b",
+    r"\btoday\b",
+    r"\btonight\b",
+    r"\byesterday\b",
+    r"\bcurrent(ly)?\b",
+    r"\blatest\b",
+    r"\brecent(ly)?\b",
+    r"\bright now\b",
+    r"\bthis (week|month|year)\b",
+    r"\bnews\b",
+    r"\bheadline",
+    r"\bbreaking\b",
+    r"\bwho (is|was|are)\b",
+    r"\bwhat (is|was|are)\b",
+    r"\bwhen (is|was|did)\b",
+    r"\bwhere (is|was)\b",
     r"\bhow (much|many|old)\b",
-    r"\bprice\b", r"\bcost\b", r"\bstock\b", r"\bweather\b",
-    r"\bscore\b", r"\bresult(s)?\b", r"\bstanding(s)?\b",
-    r"\bupdate\b", r"\brelease(d)?\b",
-    r"\bwhat time\b", r"\bwhat date\b", r"\bwhat day\b",
+    r"\bprice\b",
+    r"\bcost\b",
+    r"\bstock\b",
+    r"\bweather\b",
+    r"\bscore\b",
+    r"\bresult(s)?\b",
+    r"\bstanding(s)?\b",
+    r"\bupdate\b",
+    r"\brelease(d)?\b",
+    r"\bwhat time\b",
+    r"\bwhat date\b",
+    r"\bwhat day\b",
     r"\b(202[0-9])\b",  # mentions a recent year
 ]
 _SEARCH_RE = re.compile("|".join(_SEARCH_PATTERNS), re.IGNORECASE)
@@ -841,18 +963,16 @@ def needs_search(message: str) -> bool:
         return True
     # Questions (ends with ?) that are longer than a few words are likely factual
     stripped = message.strip()
-    if stripped.endswith("?") and len(stripped.split()) >= 4:
-        return True
-    return False
+    return bool(stripped.endswith("?") and len(stripped.split()) >= 4)
 
 
 # Math patterns
 _CALC_PATTERNS = [
-    r"\b\d+\s*[\+\-\*/\^%]\s*\d+",          # 5 + 3, 10 * 2
-    r"\b\d+(\.\d+)?\s*%\s*(of|tip|tax)\b",   # 15% of, 15% tip
+    r"\b\d+\s*[\+\-\*/\^%]\s*\d+",  # 5 + 3, 10 * 2
+    r"\b\d+(\.\d+)?\s*%\s*(of|tip|tax)\b",  # 15% of, 15% tip
     r"\b(calculate|compute|solve|evaluate)\b",
     r"\b(square root|sqrt|log|sin|cos|tan)\b",
-    r"\b(how much is|what is)\s+\d",          # "how much is 5..."
+    r"\b(how much is|what is)\s+\d",  # "how much is 5..."
     r"\b(convert|conversion)\b.*\b(to|into)\b",
     r"\b(sum|total|average|mean)\b.*\b\d",
     r"\b\d+\s*(plus|minus|times|divided by|over)\s*\d+",
@@ -925,15 +1045,18 @@ def extract_file_paths(message: str) -> list[str]:
 
 # ── Internal search helpers ───────────────────────────────────────
 
+
 def _brave_search(query: str, num_results: int = 5) -> list[dict] | None:
     """Search via Brave Search API. Returns None if unavailable."""
     if not BRAVE_API_KEY:
         return None
     try:
-        params = urllib.parse.urlencode({
-            "q": query,
-            "count": min(num_results, 20),
-        })
+        params = urllib.parse.urlencode(
+            {
+                "q": query,
+                "count": min(num_results, 20),
+            }
+        )
         req = urllib.request.Request(
             f"https://api.search.brave.com/res/v1/web/search?{params}",
             headers={
@@ -946,13 +1069,15 @@ def _brave_search(query: str, num_results: int = 5) -> list[dict] | None:
             data = json.loads(resp.read())
         results = []
         for r in data.get("web", {}).get("results", [])[:num_results]:
-            results.append({
-                "title": r.get("title", ""),
-                "url": r.get("url", ""),
-                "snippet": r.get("description", ""),
-            })
+            results.append(
+                {
+                    "title": r.get("title", ""),
+                    "url": r.get("url", ""),
+                    "snippet": r.get("description", ""),
+                }
+            )
         return results
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.warning("Brave search failed: %s", e)
         return None
 
@@ -965,12 +1090,14 @@ def _ddg_search(query: str, num_results: int = 5) -> list[dict] | None:
         raw = list(_DDGS().text(query, max_results=num_results))
         results = []
         for r in raw:
-            results.append({
-                "title": r.get("title", ""),
-                "url": r.get("href", ""),
-                "snippet": r.get("body", ""),
-            })
+            results.append(
+                {
+                    "title": r.get("title", ""),
+                    "url": r.get("href", ""),
+                    "snippet": r.get("body", ""),
+                }
+            )
         return results
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - third-party scraper raises many error types
         log.warning("DDG search failed: %s", e)
         return None

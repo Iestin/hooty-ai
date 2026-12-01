@@ -1,9 +1,13 @@
 # Hooty AI
 
+[![CI](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml)
+
 Centralized AI model management service for local LLMs. Sits between your apps and [Ollama](https://ollama.com), adding tool execution, web search, persistent memory, smart routing, and system prompt injection — so every model becomes more capable regardless of its native features.
 
+![Hooty AI dashboard showing installed models with their capabilities](docs/dashboard.png)
+
 ```
-Your Apps (Cove Chat, Code Conductor, etc.)
+Your Apps (chat UIs, Code Conductor, etc.)
         |
         v
    Hooty AI                   <-- system prompts, tools, routing, memory
@@ -37,7 +41,7 @@ Hooty AI analyzes the user's message *before* sending it to the model. If it det
 | `memory_store` | Save a fact/preference to persistent memory | Model calls directly via tool loop |
 | `memory_search` | Search stored memories by keyword | All memories auto-injected into context |
 | `memory_delete` | Remove a memory entry | Model calls directly via tool loop |
-| `python_execute` | Run Python in a sandboxed subprocess | Model calls directly via tool loop |
+| `python_execute` | Run Python in a restricted subprocess (**off by default**) | Model calls directly via tool loop |
 
 ### Smart Model Routing
 
@@ -129,23 +133,27 @@ hooty-ai/
 
 ### Prerequisites
 
-- Python 3.9+
+- Python 3.10+
 - [Ollama](https://ollama.com) installed and running
 - At least one model pulled (`ollama pull qwen3:8b`)
 
-### Quick start
+### Quick start (macOS service)
 
 ```bash
-cd ~/hooty-ai
+git clone https://github.com/Iestin/hooty-ai.git
+cd hooty-ai
 ./install.sh
 ```
 
-This creates a Python venv, installs dependencies, and registers a macOS LaunchAgent that auto-starts on login.
+This creates a Python venv, installs the package, and registers a macOS LaunchAgent that starts Hooty AI on login.
 
-### Manual start
+### Manual start (any OS)
 
 ```bash
-cd ~/hooty-ai
+git clone https://github.com/Iestin/hooty-ai.git
+cd hooty-ai
+python3 -m venv .venv
+.venv/bin/pip install -e .
 .venv/bin/python app.py
 ```
 
@@ -153,7 +161,7 @@ The server starts on the port defined in `config.py` (default: `7840`).
 
 ### Dependencies
 
-Installed automatically by `install.sh`:
+Declared in `pyproject.toml`:
 
 | Package | Purpose |
 |---------|---------|
@@ -170,8 +178,8 @@ Key settings:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `HOST` | `0.0.0.0` | Bind address |
-| `PORT` | `7840` | Server port |
+| `HOST` | `0.0.0.0` | Bind address (env: `HOOTY_HOST`) |
+| `PORT` | `7840` | Server port (env: `HOOTY_PORT`) |
 | `OLLAMA_BASE` | `http://localhost:11434` | Upstream Ollama URL (env: `OLLAMA_BASE`) |
 | `OLLAMA_TIMEOUT` | `300` | Request timeout in seconds |
 | `MAX_TOOL_ROUNDS` | `5` | Max tool-calling loop iterations |
@@ -203,6 +211,9 @@ search:
   enabled: true               # Master switch for all search/tool features
   auto_search: true           # Proactive search for non-tool-calling models
 
+python:
+  enabled: false              # Opt-in: lets models run Python (see Security)
+
 files:
   allowed_paths:              # Directories models can read (path validation enforced)
     - ~/Documents
@@ -216,8 +227,7 @@ Hooty AI uses Brave Search (free tier: 2000 queries/month) with DuckDuckGo as fa
 
 Set your Brave API key via any of:
 1. Environment variable: `BRAVE_API_KEY=your_key`
-2. File: `~/hooty-ai/data/brave_api_key.txt`
-3. File: `~/cove-chat/brave_api_key.txt` (shared with Cove Chat)
+2. File: `data/brave_api_key.txt`
 
 If no Brave key is set, DuckDuckGo is used automatically.
 
@@ -278,7 +288,7 @@ For example, if Hooty AI runs on port 7840:
 export OLLAMA_BASE=http://localhost:7840
 ```
 
-Both [Cove Chat](https://github.com/Iestin/cove-chat) and [Code Conductor](https://github.com/Iestin/code-conductor) support this environment variable and default to standard Ollama (`localhost:11434`) when it's not set.
+[Code Conductor](https://github.com/Iestin/code-conductor) supports this environment variable and defaults to standard Ollama (`localhost:11434`) when it's not set.
 
 When routed through Hooty AI, downstream apps gain:
 1. System prompt injection (date awareness, user preferences)
@@ -288,6 +298,10 @@ When routed through Hooty AI, downstream apps gain:
 5. Capability validation
 
 ## Security
+
+### Network exposure
+
+Hooty AI listens on all network interfaces (`0.0.0.0`) so other devices on your LAN can use it. The API has no authentication (Ollama clients don't send credentials), and its tools can read files under `files.allowed_paths` and fetch URLs. On an untrusted network (e.g. public Wi-Fi), set `HOOTY_HOST=127.0.0.1` to accept only local connections.
 
 ### File access
 
@@ -299,9 +313,9 @@ All file operations (`read_file`, `list_files`) are gated by path validation:
 
 By default, only `~/Documents`, `~/Desktop`, and `~/Downloads` are accessible.
 
-### Python sandbox
+### Python execution (opt-in)
 
-`python_execute` runs code in a restricted subprocess:
+`python_execute` is **disabled by default**. Enable it with `python.enabled: true` in `rules.yaml`. When enabled, it runs code in a restricted subprocess:
 
 | Protection | What it does |
 |------------|-------------|
@@ -333,8 +347,8 @@ Access the web dashboard at the configured port (default `http://localhost:7840`
 ## Service Management (macOS)
 
 ```bash
-# View logs
-tail -f ~/hooty-ai/hooty-ai.log
+# View logs (run from the repo folder)
+tail -f hooty-ai.log
 
 # Stop the service
 launchctl bootout gui/$(id -u)/com.hooty.ai
@@ -343,5 +357,21 @@ launchctl bootout gui/$(id -u)/com.hooty.ai
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.hooty.ai.plist
 
 # Manual run (foreground)
-cd ~/hooty-ai && .venv/bin/python app.py
+.venv/bin/python app.py
 ```
+
+## Development
+
+```bash
+.venv/bin/pip install -e '.[dev]'   # adds pytest and ruff
+
+.venv/bin/pytest                    # run the test suite (no Ollama needed)
+.venv/bin/ruff check .              # lint
+.venv/bin/ruff format .             # format
+```
+
+Tests use a fake Ollama and a temporary data directory (`HOOTY_DATA_DIR`), so they never touch your real models, rules, or memories. CI runs lint, format checks, and tests on Python 3.10 and 3.14 for every push.
+
+## License
+
+[MIT](LICENSE)
