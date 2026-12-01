@@ -59,11 +59,17 @@ def tool(
     params: dict[str, dict] | None = None,
     required: tuple[str, ...] = (),
     enabled_if: Callable[[ToolContext], bool] | None = None,
+    registry: dict[str, Tool] | None = None,
 ):
-    """Register a function as a tool. Its first argument is the ToolContext."""
+    """Register a function as a tool. Its first argument is the ToolContext.
+
+    Tools go in the global REGISTRY (offered everywhere) unless another `registry` is given,
+    e.g. Code's project tools, which are only offered in project chats.
+    """
+    target = REGISTRY if registry is None else registry
 
     def decorator(func: Callable[..., str]) -> Callable[..., str]:
-        REGISTRY[func.__name__] = Tool(
+        target[func.__name__] = Tool(
             name=func.__name__,
             description=description,
             func=func,
@@ -76,7 +82,14 @@ def tool(
     return decorator
 
 
-_CASTS = {"integer": int, "number": float, "string": str}
+def _to_bool(value: Any) -> bool:
+    """Models send booleans as true, "true", 1, or "yes"."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "on")
+    return bool(value)
+
+
+_CASTS = {"integer": int, "number": float, "string": str, "boolean": _to_bool}
 
 
 class ToolBox:
