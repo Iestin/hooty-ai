@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Code Conductor — Accounts</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0d0d0d; --panel: #141414; --border: #2a2a2a;
+    --accent: #00ff9d; --accent-dim: #00ff9d22;
+    --text: #e8e8e8; --text-dim: #666; --text-mid: #999;
+    --danger: #ff4d4d; --warn: #ffb347; --ok: #00ff9d;
+    --mono: 'IBM Plex Mono', monospace; --sans: 'IBM Plex Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; display: flex; flex-direction: column; }
+
+  header { background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 24px; height: 56px; gap: 12px; flex-shrink: 0; }
+  .logo { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.08em; }
+  .logo-dot { display: inline-block; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; margin-right: 10px; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .nav-links { display: flex; gap: 4px; margin-left: 32px; }
+  .nav-link { font-family: var(--mono); font-size: 12px; color: var(--text-dim); text-decoration: none; padding: 6px 14px; border-radius: 4px; transition: color 0.15s, background 0.15s; }
+  .nav-link:hover { color: var(--text); background: var(--border); }
+  .nav-link.active { color: var(--accent); background: var(--accent-dim); }
+
+  .content { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 40px 24px; gap: 20px; }
+
+  .page-header { width: 760px; max-width: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .page-title { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+
+  .add-btn { background: var(--accent); color: #000; border: none; font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 8px 18px; border-radius: 4px; cursor: pointer; transition: opacity 0.15s; }
+  .add-btn:hover { opacity: 0.85; }
+
+  /* ── Account cards ── */
+  .accounts-list { width: 760px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; }
+
+  .account-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .account-header { display: flex; align-items: center; gap: 14px; padding: 18px 20px; cursor: pointer; user-select: none; }
+  .account-header:hover { background: #1a1a1a; }
+  .account-name { font-family: var(--mono); font-size: 13px; font-weight: 600; flex: 1; }
+
+  .badge { font-family: var(--mono); font-size: 10px; padding: 3px 8px; border-radius: 3px; border: 1px solid; }
+  .badge-github  { color: #58a6ff; border-color: #58a6ff44; }
+  .badge-gitlab  { color: #fc6d26; border-color: #fc6d2644; }
+  .badge-bitbucket { color: #2684ff; border-color: #2684ff44; }
+  .badge-unknown { color: var(--text-dim); border-color: var(--border); }
+
+  .status-pill { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot-ok  { background: var(--ok); }
+  .dot-err { background: var(--danger); }
+  .dot-mid { background: var(--warn); }
+
+  .chevron { color: var(--text-dim); font-size: 11px; transition: transform 0.2s; }
+  .account-card.open .chevron { transform: rotate(90deg); }
+
+  .account-body { display: none; border-top: 1px solid var(--border); padding: 20px; }
+  .account-card.open .account-body { display: block; }
+
+  .info-grid { display: grid; grid-template-columns: 160px 1fr; gap: 10px 16px; margin-bottom: 20px; }
+  .info-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; padding-top: 2px; }
+  .info-val { font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .info-val.ok  { color: var(--ok); }
+  .info-val.err { color: var(--danger); }
+
+  .auth-block { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 16px; margin-top: 4px; }
+  .auth-block h4 { font-family: var(--mono); font-size: 11px; color: var(--text-mid); margin-bottom: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .auth-step { font-family: var(--mono); font-size: 12px; color: var(--text-mid); line-height: 1.7; margin-bottom: 6px; }
+  .auth-step code { background: #222; color: var(--text); padding: 2px 6px; border-radius: 3px; }
+  pre.cmd { background: #111; border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; font-family: var(--mono); font-size: 11px; color: #aaa; white-space: pre-wrap; word-break: break-all; margin-top: 6px; line-height: 1.6; }
+
+  /* ── Add account modal ── */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); z-index: 100; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; width: 440px; max-width: 95vw; padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+  .modal-header { display: flex; align-items: center; justify-content: space-between; }
+  .modal-title { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  .modal-close { background: none; border: none; color: var(--text-dim); font-size: 18px; cursor: pointer; padding: 0 4px; }
+  .modal-close:hover { color: var(--text); }
+  label.field-label { font-family: var(--mono); font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; display: block; margin-bottom: 6px; }
+  input[type="text"], input[type="password"], select { background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 13px; padding: 9px 12px; border-radius: 4px; width: 100%; outline: none; transition: border-color 0.15s; appearance: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  .sc-connect-btn { background: var(--accent); color: #000; border: none; font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 8px 18px; border-radius: 4px; cursor: pointer; transition: opacity 0.15s; flex-shrink: 0; }
+  .sc-connect-btn:hover { opacity: 0.85; }
+  .sc-connect-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sc-token-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .sc-token-row { display: flex; gap: 8px; align-items: center; }
+  .sc-token-row input { flex: 1; font-size: 12px; padding: 7px 10px; }
+  .sc-msg { font-family: var(--mono); font-size: 12px; margin-top: 6px; display: none; }
+  .sc-msg.ok  { color: var(--ok); display: block; }
+  .sc-msg.err { color: var(--danger); display: block; }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; cursor: pointer; }
+  .modal-btn { background: var(--accent); color: #000; border: none; font-family: var(--mono); font-size: 13px; font-weight: 600; padding: 11px; border-radius: 4px; cursor: pointer; width: 100%; transition: opacity 0.15s; }
+  .modal-btn:hover { opacity: 0.9; }
+  .modal-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .modal-err { font-family: var(--mono); font-size: 12px; color: var(--danger); display: none; }
+  .modal-err.visible { display: block; }
+
+  .auth-block.collapsed .auth-block-body { display: none; }
+  .auth-block.collapsed .auth-chevron { display: inline-block; }
+  .auth-block:not(.collapsed) .auth-chevron { display: inline-block; transform: rotate(90deg); }
+
+  .empty { color: var(--text-dim); font-family: var(--mono); font-size: 13px; text-align: center; padding: 40px; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo-dot"></span>
+  <span class="logo">Code Conductor</span>
+  <nav class="nav-links">
+    <a href="/" class="nav-link">New Job</a>
+    <a href="/jobs" class="nav-link">Jobs</a>
+    <a href="/reviews" class="nav-link">Reviews</a>
+    <a href="/accounts" class="nav-link active">Accounts</a>
+    <a href="/context" class="nav-link">Context</a>
+    <a href="/chat" class="nav-link">Chat</a>
+  </nav>
+</header>
+
+<div class="content">
+  <div class="page-header">
+    <span class="page-title">Accounts</span>
+    <button class="add-btn" id="open-add">+ Add Account</button>
+  </div>
+  <div class="accounts-list" id="accounts-list">
+    <div class="empty">Loading...</div>
+  </div>
+</div>
+
+<!-- Add account modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">Add Account</span>
+      <button class="modal-close" id="modal-close">✕</button>
+    </div>
+    <div>
+      <label class="field-label">Account name</label>
+      <input type="text" id="new-name" placeholder="e.g. work, client-acme" autocomplete="off">
+    </div>
+    <div>
+      <label class="field-label">Platform</label>
+      <select id="new-platform">
+        <option value="github">GitHub</option>
+        <option value="gitlab">GitLab</option>
+        <option value="bitbucket">Bitbucket</option>
+      </select>
+    </div>
+    <span class="modal-err" id="modal-err"></span>
+    <button class="modal-btn" id="create-btn">Create Account</button>
+  </div>
+</div>
+
+<script>
+  const BASE = window.location.origin;
+
+  function statusDot(ok) {
+    return `<span class="dot ${ok ? 'dot-ok' : 'dot-err'}"></span>`;
+  }
+
+  function authInstructions(account) {
+    const home = '~';
+    const claudeCmd = `CLAUDE_CONFIG_DIR=${home}/.claude-${account.name} claude`;
+
+    let html = '';
+
+    if (!account.claude_ok) {
+      html += `
+        <div class="auth-block">
+          <h4>Authenticate Claude Code</h4>
+          <div class="auth-step">Run in a terminal, sign in, then <code>/quit</code>:</div>
+          <pre class="cmd">${claudeCmd}</pre>
+        </div>`;
+    }
+
+    const platformLabel = account.platform.charAt(0).toUpperCase() + account.platform.slice(1);
+    const heading = account.sc_ok ? `Update ${platformLabel} Token` : `Connect ${platformLabel}`;
+    const collapsed = account.sc_ok ? ' collapsed' : '';
+    let formFields = '';
+    let scopeNote  = '';
+    if (account.platform === 'github') {
+      scopeNote  = 'Requires <code>repo</code> scope.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="password" class="sc-token" placeholder="GitHub personal access token" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    } else if (account.platform === 'gitlab') {
+      scopeNote  = 'Requires <code>read_api</code> + <code>write_repository</code> scopes.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="password" class="sc-token" placeholder="GitLab personal access token" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    } else {
+      scopeNote  = 'Use a Bitbucket App Password with <code>Repositories: Read/Write</code>.';
+      formFields = `
+        <div class="sc-token-row">
+          <input type="text" class="sc-username" placeholder="Bitbucket username" autocomplete="off">
+          <input type="password" class="sc-token" placeholder="App password" autocomplete="off">
+          <button class="sc-connect-btn" data-account="${account.name}" data-platform="${account.platform}">${account.sc_ok ? 'Update' : 'Connect'}</button>
+        </div>`;
+    }
+    html += `
+      <div class="auth-block${collapsed}" style="margin-top:12px">
+        <h4 class="auth-block-toggle" style="cursor:pointer">${heading} <span class="auth-chevron" style="font-size:9px;color:var(--text-dim)">▶</span></h4>
+        <div class="auth-block-body">
+          <div class="auth-step">${scopeNote}</div>
+          <div class="sc-token-form">
+            ${formFields}
+            <div class="sc-msg"></div>
+          </div>
+        </div>
+      </div>`;
+
+    return html;
+  }
+
+  function renderAccounts(accounts) {
+    const list = document.getElementById('accounts-list');
+    if (!accounts.length) {
+      list.innerHTML = '<div class="empty">No accounts found.</div>';
+      return;
+    }
+
+    list.innerHTML = accounts.map(a => {
+      const instructions = authInstructions(a);
+      const needsAuth = !a.claude_ok || !a.sc_ok;
+
+      return `
+        <div class="account-card" data-name="${a.name}">
+          <div class="account-header" onclick="toggle(this)">
+            <span class="account-name">${a.name}</span>
+            <span class="badge badge-${a.platform}">${a.platform}</span>
+            <span class="status-pill">${statusDot(a.claude_ok)} Claude</span>
+            <span class="status-pill">${statusDot(a.sc_ok)} Source control</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--text-dim)">${a.project_count} project${a.project_count !== 1 ? 's' : ''}</span>
+            ${needsAuth ? '<span class="dot dot-mid" title="Setup required" style="margin-left:4px"></span>' : ''}
+            <span class="chevron">▶</span>
+          </div>
+          <div class="account-body">
+            <div class="info-grid">
+              <span class="info-label">Platform</span>
+              <span class="info-val">${a.platform}</span>
+              <span class="info-label">Projects dir</span>
+              <span class="info-val">~/projects/${a.name}/</span>
+              <span class="info-label">Claude config</span>
+              <span class="info-val ${a.claude_ok ? 'ok' : 'err'}">${a.claude_ok ? '✓ authenticated' : '✗ not authenticated'}</span>
+              <span class="info-label">Source control</span>
+              <span class="info-val ${a.sc_ok ? 'ok' : 'err'}">${a.sc_ok ? '✓ authenticated' : '✗ not authenticated'}</span>
+              <span class="info-label">Projects</span>
+              <span class="info-val">${a.project_count}</span>
+            </div>
+            ${instructions}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function toggle(header) {
+    header.closest('.account-card').classList.toggle('open');
+  }
+
+  async function loadAccounts() {
+    const resp = await fetch(BASE + '/api/accounts/details');
+    const accounts = await resp.json();
+    renderAccounts(accounts);
+  }
+
+  // Modal
+  document.getElementById('accounts-list').addEventListener('click', e => {
+    const tog = e.target.closest('.auth-block-toggle');
+    if (!tog) return;
+    tog.closest('.auth-block').classList.toggle('collapsed');
+  });
+
+  document.getElementById('open-add').addEventListener('click', () => {
+    document.getElementById('modal').classList.add('open');
+    document.getElementById('new-name').focus();
+  });
+  document.getElementById('modal-close').addEventListener('click', () => {
+    document.getElementById('modal').classList.remove('open');
+  });
+  document.getElementById('modal').addEventListener('click', e => {
+    if (e.target === document.getElementById('modal')) document.getElementById('modal').classList.remove('open');
+  });
+
+  document.getElementById('create-btn').addEventListener('click', async () => {
+    const name     = document.getElementById('new-name').value.trim();
+    const platform = document.getElementById('new-platform').value;
+    const errEl    = document.getElementById('modal-err');
+    const btn      = document.getElementById('create-btn');
+
+    errEl.classList.remove('visible');
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+
+    try {
+      const resp = await fetch(BASE + '/api/accounts/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, platform }),
+      });
+      const data = await resp.json();
+      if (data.error) {
+        errEl.textContent = data.error;
+        errEl.classList.add('visible');
+      } else {
+        document.getElementById('modal').classList.remove('open');
+        document.getElementById('new-name').value = '';
+        await loadAccounts();
+        // Auto-open the new card
+        const card = document.querySelector(`[data-name="${data.name}"]`);
+        if (card) card.classList.add('open');
+      }
+    } catch(e) {
+      errEl.textContent = 'Request failed.';
+      errEl.classList.add('visible');
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Create Account';
+  });
+
+  document.getElementById('accounts-list').addEventListener('click', async e => {
+    const btn = e.target.closest('.sc-connect-btn');
+    if (!btn) return;
+
+    const form     = btn.closest('.sc-token-form');
+    const msgEl    = form.querySelector('.sc-msg');
+    const tokenEl  = form.querySelector('.sc-token');
+    const userEl   = form.querySelector('.sc-username');
+    const account  = btn.dataset.account;
+    const platform = btn.dataset.platform;
+    const token    = tokenEl ? tokenEl.value.trim() : '';
+    const username = userEl  ? userEl.value.trim()  : '';
+
+    msgEl.className = 'sc-msg';
+    msgEl.textContent = '';
+
+    if (!token) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Token is required.';
+      return;
+    }
+    if (platform === 'bitbucket' && !username) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Username is required for Bitbucket.';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+
+    try {
+      const resp = await fetch(`${BASE}/api/accounts/${account}/auth/sc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, username, platform }),
+      });
+      const data = await resp.json();
+      if (data.error) {
+        msgEl.className = 'sc-msg err';
+        msgEl.textContent = data.error;
+        btn.disabled = false;
+        btn.textContent = 'Connect';
+      } else {
+        msgEl.className = 'sc-msg ok';
+        msgEl.textContent = '✓ Connected';
+        await loadAccounts();
+        const card = document.querySelector(`[data-name="${account}"]`);
+        if (card) card.classList.add('open');
+      }
+    } catch(err) {
+      msgEl.className = 'sc-msg err';
+      msgEl.textContent = 'Request failed.';
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+    }
+  });
+
+  loadAccounts();
+</script>
+</body>
+</html>

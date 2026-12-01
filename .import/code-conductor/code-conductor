@@ -1,0 +1,2 @@
+#\!/usr/bin/env bash
+exec ~/code-conductor/.venv/bin/python ~/code-conductor/ui/app.py "$@"
