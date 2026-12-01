@@ -117,3 +117,10 @@ body {
 .login-error { color: #ff4d4d; font-size: 13px; margin: 10px 0 0; }
 .login-text { color: var(--text-mid); font-size: 14px; line-height: 1.5; margin: 0 0 10px; }
 .login-code { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-family: var(--mono); color: var(--accent); }
+
+/* Phones: tighter nav that scrolls sideways rather than wrapping. */
+@media (max-width: 600px) {
+  .topnav { padding: 0 8px; gap: 0; overflow-x: auto; white-space: nowrap; }
+  .topnav-brand { margin-right: 6px; }
+  .topnav-link, .topnav-button { padding: 6px 8px; }
+}

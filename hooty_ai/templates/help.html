@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Help · Hooty{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='help.css') }}">{% endblock %}
+{% block content %}
+<div class="help">
+  <nav class="help-toc" aria-label="Help topics">
+    <a href="#start">Getting started</a>
+    <a href="#tools">Tools</a>
+    <a href="#chat">Chat</a>
+    <a href="#memory">Memory</a>
+    <a href="#documents">Your documents</a>
+    <a href="#models">Choosing a model</a>
+    <a href="#code">Code</a>
+    <a href="#manage">Manage</a>
+    <a href="#apps">Other apps</a>
+    <a href="#privacy">Privacy &amp; security</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+  </nav>
+
+  <article class="help-body">
+    <h1>Help</h1>
+    <p class="lead">Hooty runs AI models on your own computer (through <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a>) and gives them extra abilities. Nothing you type leaves this machine unless a tool fetches something from the web, or a Code job talks to GitHub/Claude.</p>
+
+    <section id="start">
+      <h2>Getting started</h2>
+      <table>
+        <tr><th>Section</th><th>Use it to</th></tr>
+        <tr><td><a href="{{ url_for('chat_app.page') }}">Chat</a></td><td>Talk to any of your models. Conversations are saved.</td></tr>
+        <tr><td><a href="{{ url_for('code_app.page') }}">Code</a></td><td>Have AI build or fix something in one of your git projects and open a pull request.</td></tr>
+        <tr><td><a href="{{ url_for('api.manage') }}">Manage</a></td><td>See your models, set the system prompt, review memories, upload documents, and manage logins.</td></tr>
+      </table>
+    </section>
+
+    <section id="tools">
+      <h2>Tools</h2>
+      <p>On its own, a model can only write text from what it learned during training. <strong>Tools</strong> are extra abilities it can use while answering. The model decides when it needs one, and you see each step in the chat (for example <span class="pill">✓ Calculating…</span>, with <em>Show result</em> to see what the tool returned).</p>
+      <table>
+        <tr><th>Tool</th><th>What it does</th><th>Try asking</th></tr>
+        <tr><td>🔍 Web search</td><td>Searches the web (Brave, or DuckDuckGo without an API key)</td><td>"What's the latest news about the Mars mission?"</td></tr>
+        <tr><td>🌐 Read webpage</td><td>Reads the text of a link you share</td><td>"Summarize https://…"</td></tr>
+        <tr><td>🧮 Calculator</td><td>Exact math, instead of the model guessing</td><td>"What's 18% of $86.40 split 3 ways?"</td></tr>
+        <tr><td>🕐 Date &amp; time</td><td>Today's date and time in your timezone</td><td>"What day of the week is it?"</td></tr>
+        <tr><td>📄 Your documents</td><td>Searches files you uploaded in Manage → Knowledge</td><td>"According to my notes, who's the vet?"</td></tr>
+        <tr><td>🧠 Memory</td><td>Saves and recalls facts about you</td><td>"Remember that I prefer metric units."</td></tr>
+        <tr><td>📁 Local files</td><td>Reads files in the folders you allowed (Documents, Desktop, Downloads by default)</td><td>"What's in ~/Documents/plan.md?"</td></tr>
+      </table>
+      <h3>The Tools switch</h3>
+      <p>The <strong>Tools</strong> switch next to the message box turns tools on or off for that chat (blue = on). Turn it off when you want a quick answer from the model alone, or to stay fully offline. The setting is saved per chat.</p>
+      <h3>Models with and without tool support</h3>
+      <p>Some models can call tools themselves (marked <span class="pill">tools</span> in the model picker). For the others, Hooty looks for clear signs in your message (a link, some math, "today", "according to my notes") and runs the right tool before the model answers, so they still get the information.</p>
+    </section>
+
+    <section id="chat">
+      <h2>Chat</h2>
+      <table>
+        <tr><th>Feature</th><th>How</th></tr>
+        <tr><td>New chat</td><td><strong>+ New</strong> in the sidebar. Pick the model first; you can change it any time.</td></tr>
+        <tr><td>Images</td><td>📎 to attach. Needs a model marked <span class="pill">vision</span>.</td></tr>
+        <tr><td>Text files</td><td>📎 to attach code, notes, or logs; their text is added to your message.</td></tr>
+        <tr><td>Thinking</td><td>Some models think before answering. Click <span class="pill">Thinking…</span> to read it.</td></tr>
+        <tr><td>Stop / retry</td><td><strong>■ Stop</strong> ends an answer early (what's written so far is kept). <strong>↺ Retry</strong> asks again.</td></tr>
+        <tr><td>Find old chats</td><td>Search box in the sidebar searches titles and messages.</td></tr>
+        <tr><td>Titles</td><td>Written automatically after the first answer. Double-click a chat to rename it.</td></tr>
+      </table>
+    </section>
+
+    <section id="memory">
+      <h2>Memory</h2>
+      <p>Memory is a short list of facts about you that every model sees in every new chat, so you don't have to repeat yourself. It's separate from chat history.</p>
+      <ul>
+        <li><strong>Save:</strong> say "remember that…" in any chat, or add a fact in Manage → Memory.</li>
+        <li><strong>Forget:</strong> click <em>Forget</em> in Manage → Memory, or ask a model marked <span class="pill">tools</span> to forget it.</li>
+        <li>Nothing is saved unless you ask.</li>
+      </ul>
+    </section>
+
+    <section id="documents">
+      <h2>Your documents</h2>
+      <p>Upload notes, docs, code, or PDFs in Manage → Knowledge. When you ask about them ("in my notes…", "according to the document…"), the model searches them and answers from what it finds, naming the file it used.</p>
+      <p>Search is by keyword, so using words that appear in the document works best.</p>
+    </section>
+
+    <section id="models">
+      <h2>Choosing a model</h2>
+      <p>Capabilities come straight from Ollama. Bigger models are usually smarter but slower and use more memory.</p>
+      <div id="model-table"><p class="muted">Loading your models…</p></div>
+      <p class="muted">Add models with <code>ollama pull &lt;name&gt;</code> or Manage → Models → Pull.</p>
+    </section>
+
+    <section id="code">
+      <h2>Code</h2>
+      <p>Code turns a task into a pull request. <strong>Claude Code</strong> plans the work and reviews it; your <strong>local models</strong> draft the changes in parallel.</p>
+      <ol class="steps">
+        <li><strong>Plan:</strong> Claude splits the task into parts, each owning different files.</li>
+        <li><strong>Branch:</strong> a new git branch is created.</li>
+        <li><strong>Draft:</strong> local models write their parts at the same time.</li>
+        <li><strong>Review:</strong> Claude checks the changes, fixes problems, and runs your tests.</li>
+        <li><strong>Ship:</strong> it commits, pushes, and opens a pull request for you to approve.</li>
+      </ol>
+      <h3>Job options</h3>
+      <table>
+        <tr><th>Option</th><th>What it means</th></tr>
+        <tr><td>Task / Plan</td><td><strong>Task</strong> does the work. <strong>Plan</strong> only writes the plan, as GitHub issues and/or a tasks file, for you to run later.</td></tr>
+        <tr><td>Source</td><td>Where the task comes from: a <strong>prompt</strong> you type, a <strong>file</strong> in the project (like <code>tasks.md</code>), or a GitHub <strong>issue</strong>.</td></tr>
+        <tr><td><strong>Dry run</strong></td><td>Plans only: no drafting, no commits. <strong>The safe way to try it out.</strong></td></tr>
+        <tr><td>Skip PR</td><td>Commits and pushes the branch, but doesn't open a pull request.</td></tr>
+        <tr><td>Local only</td><td>Uses your <em>senior model</em> instead of Claude for planning and review. It still commits and pushes.</td></tr>
+        <tr><td>Agents / timeout</td><td>How many local models draft at once, and how long each may take.</td></tr>
+      </table>
+      <p class="warn">⚠️ Without Dry run, a job really pushes a branch and opens a pull request on the project you picked.</p>
+      <h3>Accounts and projects</h3>
+      <p>Each folder in your projects folder (<code>~/projects</code> by default) is an <strong>account</strong>, like <code>personal</code> or <code>work</code>, and each folder inside it is a <strong>project</strong>. Each account has its own Claude and GitHub/GitLab/Bitbucket logins, set up in Manage → Accounts.</p>
+      <p>Code needs Claude Code, git, and the GitHub (<code>gh</code>) or GitLab (<code>glab</code>) command line tool; Docker and tmux are optional. If something is missing, the Code page says what to install.</p>
+    </section>
+
+    <section id="manage">
+      <h2>Manage</h2>
+      <table>
+        <tr><th>Tab</th><th>What's there</th></tr>
+        <tr><td>Models</td><td>Installed models with what they can do. Pull new ones, add notes, set a default temperature, delete.</td></tr>
+        <tr><td>Rules</td><td>The system prompt every chat starts with, plus your name and timezone.</td></tr>
+        <tr><td>Routing</td><td>Which model to suggest for coding, images, reasoning, and general chat (used by other apps).</td></tr>
+        <tr><td>Memory</td><td>Facts the models know about you.</td></tr>
+        <tr><td>Knowledge</td><td>Documents the models can search.</td></tr>
+        <tr><td>Accounts</td><td>Logins Code uses for each account.</td></tr>
+        <tr><td>Prompts</td><td>The instructions Code gives its agents and reviewer.</td></tr>
+      </table>
+    </section>
+
+    <section id="apps">
+      <h2>Using Hooty from other apps</h2>
+      <p>Hooty speaks the same API as Ollama, so any app that works with Ollama can use Hooty instead and get tools, memory, and your documents. Point the app at <code>http://&lt;this computer&gt;:7840</code> instead of port 11434, or set <code>OLLAMA_BASE=http://localhost:7840</code>.</p>
+    </section>
+
+    <section id="privacy">
+      <h2>Privacy &amp; security</h2>
+      <ul>
+        <li>Chats, memories, documents, and settings are stored on this computer, in Hooty's <code>data</code> folder.</li>
+        <li>The web pages need your password. Set or change it in a terminal on this computer with <code>hooty-ai password</code>.</li>
+        <li>The Ollama-style API (used by other apps) doesn't need a password, because those apps can't send one. It's reachable from your home network.</li>
+        <li>Models can only read files in the folders you allow, and Code's models can only change files inside the chosen project.</li>
+        <li>Running Python code is off unless you turn it on in <code>hooty.yaml</code>.</li>
+      </ul>
+    </section>
+
+    <section id="troubleshooting">
+      <h2>Troubleshooting</h2>
+      <table>
+        <tr><th>Problem</th><th>Try</th></tr>
+        <tr><td>"Cannot reach Ollama"</td><td>Make sure the Ollama app is running on this computer.</td></tr>
+        <tr><td>"does not support images"</td><td>Switch to a model marked <span class="pill">vision</span>.</td></tr>
+        <tr><td>The model didn't use a tool</td><td>Check the Tools switch is on, and try a model marked <span class="pill">tools</span>. You can also ask directly: "use the calculator".</td></tr>
+        <tr><td>Answers are slow</td><td>Try a smaller model, or turn Tools off for simple questions.</td></tr>
+        <tr><td>Forgot the password</td><td>Run <code>hooty-ai password</code> on this computer to set a new one.</td></tr>
+        <tr><td>A Code job failed</td><td>Open it in Code to read the log; <strong>Retry</strong> runs it again with the same settings.</td></tr>
+      </table>
+    </section>
+  </article>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='help.js') }}"></script>{% endblock %}

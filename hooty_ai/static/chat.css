@@ -953,3 +953,21 @@ textarea#msg-input:focus { border-color: var(--accent); }
   .input-area { padding: 12px 14px; }
   .msg-row { padding: 14px 16px; }
 }
+
+.tools-help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  flex-shrink: 0;
+  align-self: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-decoration: none;
+}
+.tools-help:hover { color: var(--accent); border-color: var(--accent); }

@@ -78,7 +78,10 @@ html, body {
   gap: 0;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;  /* seven tabs don't fit on a phone; scroll them instead of the page */
+  scrollbar-width: none;
 }
+.tabs::-webkit-scrollbar { display: none; }
 
 .tab {
   padding: 10px 20px;
@@ -470,3 +473,5 @@ input[type="password"] {
   outline: none;
 }
 input[type="password"]:focus { border-color: var(--accent); }
+
+.tab { white-space: nowrap; flex-shrink: 0; }
