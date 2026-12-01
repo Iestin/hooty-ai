@@ -38,7 +38,10 @@ class OllamaClient:
         except httpx.RequestError as e:
             raise OllamaError(f"Cannot reach Ollama at {self.base_url}: {e}") from e
         _raise_for_status(response)
-        return response.json() if response.content else {}
+        try:
+            return response.json() if response.content else {}
+        except ValueError as e:
+            raise OllamaError(f"Ollama sent invalid JSON for {path}") from e
 
     def open_stream(self, method: str, path: str, body: dict | None = None) -> httpx.Response:
         """Start a streaming request. Errors are raised now, before any bytes are sent on.

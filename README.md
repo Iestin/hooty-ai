@@ -2,30 +2,37 @@
 
 [![CI](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Iestin/hooty-ai/actions/workflows/ci.yml)
 
-An Ollama-compatible proxy that gives local LLMs tools, web search, memory, and smart model routing. Point any Ollama client at Hooty AI instead of Ollama, and every model gets more capable without changes to the client.
+A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your local models tools, web search, memory, and a knowledge base, and puts them behind a chat app and a management dashboard. Everything runs on your own machine.
 
-![Hooty AI dashboard showing installed models with their detected capabilities](docs/dashboard.png)
+![Hooty's Chat app: a model uses the calculator tool to split a dinner bill, with the tool step and its thinking shown](docs/chat.png)
+
+| Section | What it's for |
+|---|---|
+| **Chat** | Conversations with any local model: streaming answers, visible tool use, image and file attachments, chat search |
+| **Manage** | Models (capabilities detected from Ollama), system prompt, routing, memories, and documents |
+| **API** | Ollama-compatible, so any Ollama app can use Hooty's tools and memory just by changing its URL |
 
 ```
-Your apps (chat UIs, Code Conductor, scripts, ...)
-        │  Ollama API
-        ▼
-   Hooty AI :7840     system prompt · tools · memory · routing
-        │  Ollama API
-        ▼
-   Ollama :11434      model inference
+ Chat · Manage (web)          other Ollama apps
+          │                          │  Ollama API
+          ▼                          ▼
+   Hooty :7840   system prompt · tools · memory · knowledge · routing
+          │  Ollama API
+          ▼
+   Ollama :11434   model inference
 ```
 
 ## Features
 
+- **Chat app.** Saved conversations, streaming replies, tool steps you can expand, collapsible model thinking, images for vision models, text attachments, retry and stop, auto-generated titles, and search across chats.
 - **Drop-in proxy.** Speaks the Ollama API (`/api/chat`, `/api/generate`, `/api/tags`, ...), so clients only change their base URL.
 - **Tools for every model.** Models with native tool calling get a streaming tool loop. Models without it get relevant tool results injected up front.
 - **Zero model setup.** Capabilities (tools, vision, thinking) and context length are read from Ollama, not configured by hand.
 - **Streaming throughout.** Answers stream token by token, even when the model calls tools along the way.
 - **Smart routing.** `GET /api/route?message=...` picks a model by task type (coding, vision, reasoning, chat).
-- **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in the dashboard.
+- **Memory, on request.** Say "remember that…" and every model knows it in future chats. Nothing is saved unless you ask; review and delete facts in Manage.
 - **Knowledge base.** Upload notes, docs, code, or PDFs; models search them when you ask about your documents (SQLite full-text search, no extra services).
-- **Web dashboard.** Manage models, the system prompt, routing, memories, and documents.
+- **Manage.** Models, the system prompt, routing, memories, and documents in one place.
 - **One config file.** `hooty.yaml` with environment variable overrides.
 
 ## Quick start
@@ -40,7 +47,7 @@ python3 -m venv .venv
 .venv/bin/hooty-ai
 ```
 
-Open <http://localhost:7840> for the dashboard, then try it:
+Open <http://localhost:7840> to start chatting (Manage is in the top bar). The API works too:
 
 ```bash
 curl localhost:7840/api/chat -d '{
@@ -111,9 +118,17 @@ Environment variables override the file:
 | `HOOTY_DATA_DIR` | Data folder | `./data` |
 | `BRAVE_API_KEY` | Brave Search key (never written to disk) | none |
 
-The dashboard can change the system prompt, your name and timezone, routing, and search toggles. It **cannot** change file access or Python execution; those can only be changed in the file.
+Manage can change the system prompt, your name and timezone, routing, and search toggles. It **cannot** change file access or Python execution; those can only be changed in the file.
 
 Upgrading from an older version? An existing `data/rules.yaml` is migrated into `hooty.yaml` automatically, and your model notes in `data/models.yaml` are kept.
+
+## Coming from Cove Chat
+
+Chat is the former Cove Chat, now part of Hooty (its history is kept in this repo). To bring your old conversations over, copy them into Hooty's data folder:
+
+```bash
+mkdir -p data/chats && cp ~/cove-chat/chats/*.json data/chats/
+```
 
 ## Connecting apps
 
@@ -142,7 +157,7 @@ export OLLAMA_BASE=http://localhost:7840
 | `POST /api/models/sync` | Re-read models from Ollama |
 | `GET /api/models/status` | Models currently loaded in memory |
 | `GET /api/route?message=...` | Pick a model (`&task=coding` to skip detection, `&images=true` for vision) |
-| `GET`/`PUT /api/rules` | Read or change dashboard-editable settings |
+| `GET`/`PUT /api/rules` | Read or change the settings Manage can edit |
 | `GET`/`POST /api/memory`, `DELETE /api/memory/<key>` | List, add, or forget memories |
 | `GET`/`POST /api/knowledge`, `DELETE /api/knowledge/<id>` | List, upload (multipart `file`), or remove documents |
 | `GET /api/knowledge/search?q=...` | Search documents directly |
@@ -206,7 +221,9 @@ hooty_ai/
   ollama.py       HTTP client for Ollama
   prompts.py      System prompt and timezone handling
   tools/          One module per tool group, registered with @tool
-  templates/, static/   Dashboard
+  chat_app.py     Chat app: chat storage and streaming to the browser
+  templates/      base.html (top nav), chat.html, manage.html
+  static/         Per-page CSS/JS; vendor/ holds marked + DOMPurify for Markdown
 ```
 
 ### Adding a tool

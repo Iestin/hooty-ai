@@ -1,17 +1,12 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>hooty-ai</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Manage · Hooty{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='manage.css') }}">{% endblock %}
+{% block content %}
 <div class="app">
 
   <!-- Header -->
   <div class="header">
-    <div class="logo">hooty-ai</div>
+    <div class="logo">Manage</div>
     <div class="status-bar">
       <span id="ollama-status"><span class="status-dot"></span>checking...</span>
       <span id="running-status"></span>
@@ -155,7 +150,5 @@
 
 <!-- Toast -->
 <div class="toast" id="toast"></div>
-
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-</body>
-</html>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='manage.js') }}"></script>{% endblock %}
