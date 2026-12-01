@@ -4,15 +4,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-import urllib.request
 import urllib.error
+import urllib.request
 
 from flask import Response
 
 import models
 import rules
 import tools
-from config import OLLAMA_BASE, OLLAMA_TIMEOUT, MAX_TOOL_ROUNDS
+from config import MAX_TOOL_ROUNDS, OLLAMA_BASE, OLLAMA_TIMEOUT
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ def _inject_system_prompt(messages: list[dict], extra: str = "") -> list[dict]:
             "content": f"{system_prompt}\n\n{existing}",
         }
     else:
-        messages = [{"role": "system", "content": system_prompt}] + list(messages)
+        messages = [{"role": "system", "content": system_prompt}, *list(messages)]
 
     return messages
 
@@ -65,13 +65,13 @@ def _validate_capability(model_name: str, messages: list[dict]) -> str | None:
     capabilities = profile.get("capabilities", [])
 
     for msg in messages:
-        if isinstance(msg.get("images"), list) and msg["images"]:
-            if "vision" not in capabilities:
-                return (
-                    f"Model '{model_name}' does not support vision. "
-                    f"Try a vision-capable model like: "
-                    f"{', '.join(models.get_by_capability('vision')) or 'none available'}"
-                )
+        has_images = isinstance(msg.get("images"), list) and msg["images"]
+        if has_images and "vision" not in capabilities:
+            return (
+                f"Model '{model_name}' does not support vision. "
+                f"Try a vision-capable model like: "
+                f"{', '.join(models.get_by_capability('vision')) or 'none available'}"
+            )
     return None
 
 
@@ -380,11 +380,12 @@ def _call_ollama_json(path: str, body: dict) -> dict:
         return json.loads(data)
     except urllib.error.HTTPError as e:
         error_body = e.read().decode() if e.fp else str(e)
-        raise OllamaError(error_body, status=e.code)
+        raise OllamaError(error_body, status=e.code) from e
     except urllib.error.URLError as e:
-        raise OllamaError(f"Cannot reach Ollama: {e.reason}", status=502)
+        raise OllamaError(f"Cannot reach Ollama: {e.reason}", status=502) from e
     except Exception as e:
-        raise OllamaError(f"Proxy error: {str(e)}", status=500)
+        log.exception("Unexpected error calling Ollama %s", path)
+        raise OllamaError(f"Proxy error: {e!s}", status=500) from e
 
 
 def _forward_to_ollama(
@@ -445,5 +446,6 @@ def _forward_to_ollama(
         error_body = json.dumps({"error": f"Cannot reach Ollama: {e.reason}"})
         return Response(error_body, status=502, content_type="application/json")
     except Exception as e:
-        error_body = json.dumps({"error": f"Proxy error: {str(e)}"})
+        log.exception("Unexpected error forwarding to Ollama %s", path)
+        error_body = json.dumps({"error": f"Proxy error: {e!s}"})
         return Response(error_body, status=500, content_type="application/json")

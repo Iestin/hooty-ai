@@ -5,16 +5,15 @@ Sits between projects (Cove Chat, Code Conductor) and Ollama.
 """
 from __future__ import annotations
 
-import json
 import logging
 
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, jsonify, render_template, request
 
 import models
-import rules
-import router
 import proxy
-from config import HOST, PORT, OLLAMA_BASE
+import router
+import rules
+from config import HOST, OLLAMA_BASE, PORT
 
 logging.basicConfig(
     level=logging.INFO,

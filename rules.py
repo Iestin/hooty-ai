@@ -22,7 +22,7 @@ def load() -> dict:
         return _rules
     try:
         _rules = yaml.safe_load(RULES_YAML.read_text()) or _defaults()
-    except Exception as e:
+    except (yaml.YAMLError, OSError) as e:
         log.warning("Failed to load rules.yaml: %s", e)
         _rules = _defaults()
     return _rules

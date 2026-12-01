@@ -2,26 +2,30 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import logging
 import math
 import operator
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from config import (
-    BRAVE_API_KEY, SEARCH_TIMEOUT, MEMORY_FILE, MAX_MEMORIES,
-    PYTHON_TIMEOUT, PYTHON_OUTPUT_CAP,
-)
 import rules
+from config import (
+    BRAVE_API_KEY,
+    MAX_MEMORIES,
+    MEMORY_FILE,
+    PYTHON_OUTPUT_CAP,
+    PYTHON_TIMEOUT,
+    SEARCH_TIMEOUT,
+)
 
 log = logging.getLogger(__name__)
 
@@ -184,7 +188,10 @@ TOOL_DEFS = [
                 "properties": {
                     "key": {
                         "type": "string",
-                        "description": "Short label for the memory (e.g. 'preferred_units', 'dog_name', 'work_schedule')",
+                        "description": (
+                            "Short label for the memory "
+                            "(e.g. 'preferred_units', 'dog_name', 'work_schedule')"
+                        ),
                     },
                     "value": {
                         "type": "string",
@@ -273,7 +280,10 @@ def web_search(query: str, num_results: int = 5) -> str:
         results = _ddg_search(query, num_results)
         source = "DuckDuckGo"
     if results is None:
-        return "[Web search unavailable. Neither Brave Search API nor DuckDuckGo are configured/working.]"
+        return (
+            "[Web search unavailable. Neither Brave Search API nor DuckDuckGo "
+            "are configured/working.]"
+        )
     if not results:
         return f'[No results found for: "{query}"]'
 
@@ -309,7 +319,7 @@ def calculate(expression: str) -> str:
         if isinstance(result, float) and result == int(result) and abs(result) < 1e15:
             result = int(result)
         return f"{expression} = {result}"
-    except Exception as e:
+    except (ArithmeticError, ValueError, TypeError, SyntaxError, RecursionError) as e:
         return f"Error evaluating '{expression}': {e}"
 
 
@@ -335,7 +345,7 @@ def read_webpage(url: str, max_chars: int = 5000) -> str:
                 text = text[:max_chars]
                 return f"Content from {url}:\n\n{text}"
             return f"[No readable content extracted from: {url}]"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - third-party parser; fall back to a raw fetch
             log.warning("trafilatura failed for %s: %s", url, e)
 
     # Fallback: raw fetch with basic cleanup
@@ -351,7 +361,7 @@ def read_webpage(url: str, max_chars: int = 5000) -> str:
         text = re.sub(r"\s+", " ", text).strip()
         text = text[:max_chars]
         return f"Content from {url} (raw extract):\n\n{text}"
-    except Exception as e:
+    except (OSError, ValueError) as e:
         return f"[Failed to fetch URL: {url} — {e}]"
 
 
@@ -439,11 +449,14 @@ def read_file(path: str, max_chars: int = 5000) -> str:
         text = resolved.read_text(errors="replace")
     except PermissionError:
         return f"[Permission denied: {path}]"
-    except Exception as e:
+    except OSError as e:
         return f"[Error reading {path}: {e}]"
 
     if len(text) > max_chars:
-        return f"Contents of {resolved.name} (first {max_chars} chars of {len(text)}):\n\n{text[:max_chars]}\n\n[...truncated]"
+        return (
+            f"Contents of {resolved.name} (first {max_chars} chars of {len(text)}):"
+            f"\n\n{text[:max_chars]}\n\n[...truncated]"
+        )
     return f"Contents of {resolved.name}:\n\n{text}"
 
 
@@ -503,7 +516,7 @@ def _load_memories() -> list[dict]:
         return []
     try:
         return json.loads(MEMORY_FILE.read_text()) or []
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.warning("Failed to load memory.json: %s", e)
         return []
 
@@ -573,7 +586,8 @@ def memory_search(query: str) -> str:
             matches.append(mem)
 
     if not matches:
-        return f"[No memories matching '{query}'. Stored keys: {', '.join(m['key'] for m in memories)}]"
+        keys = ", ".join(m["key"] for m in memories)
+        return f"[No memories matching '{query}'. Stored keys: {keys}]"
 
     return _format_memories(matches)
 
@@ -641,10 +655,8 @@ def _set_sandbox_limits():
         # Max file size: 1MB (prevent writing huge files)
         resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
         # Max child processes: 0 (prevent fork bombs)
-        try:
+        with contextlib.suppress(ValueError, AttributeError):  # not on all platforms
             resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
-        except (ValueError, AttributeError):
-            pass  # Not available on all platforms
     except ImportError:
         pass  # resource module not available (Windows)
 
@@ -695,13 +707,11 @@ def python_execute(code: str) -> str:
 
     except subprocess.TimeoutExpired:
         return f"Error: Code execution timed out after {PYTHON_TIMEOUT} seconds"
-    except Exception as e:
+    except OSError as e:
         return f"Error executing code: {e}"
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_path)
-        except OSError:
-            pass
 
 
 def python_enabled() -> bool:
@@ -750,7 +760,10 @@ def execute_tool(name: str, args: dict) -> str:
         return memory_delete(key=args.get("key", ""))
     if name == "python_execute":
         if not python_enabled():
-            return "[python_execute is disabled. Set python.enabled: true in rules.yaml to allow it.]"
+            return (
+                "[python_execute is disabled. "
+                "Set python.enabled: true in rules.yaml to allow it.]"
+            )
         return python_execute(code=args.get("code", ""))
     return f"[Unknown tool: {name}]"
 
@@ -855,9 +868,7 @@ def needs_search(message: str) -> bool:
         return True
     # Questions (ends with ?) that are longer than a few words are likely factual
     stripped = message.strip()
-    if stripped.endswith("?") and len(stripped.split()) >= 4:
-        return True
-    return False
+    return bool(stripped.endswith("?") and len(stripped.split()) >= 4)
 
 
 # Math patterns
@@ -966,7 +977,7 @@ def _brave_search(query: str, num_results: int = 5) -> list[dict] | None:
                 "snippet": r.get("description", ""),
             })
         return results
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.warning("Brave search failed: %s", e)
         return None
 
@@ -985,6 +996,6 @@ def _ddg_search(query: str, num_results: int = 5) -> list[dict] | None:
                 "snippet": r.get("body", ""),
             })
         return results
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - third-party scraper raises many error types
         log.warning("DDG search failed: %s", e)
         return None

@@ -1,14 +1,13 @@
 """Model registry — load/save profiles, sync with Ollama, capability queries."""
 from __future__ import annotations
 
-import copy
+import json
 import logging
 import urllib.request
-import json
 
 import yaml
 
-from config import MODELS_YAML, OLLAMA_BASE, DEFAULT_CAPABILITIES, DEFAULT_CONTEXT_LENGTH
+from config import DEFAULT_CAPABILITIES, DEFAULT_CONTEXT_LENGTH, MODELS_YAML, OLLAMA_BASE
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +39,7 @@ def load_profiles() -> dict[str, dict]:
     try:
         data = yaml.safe_load(MODELS_YAML.read_text()) or {}
         return data.get("models", {})
-    except Exception as e:
+    except (yaml.YAMLError, OSError) as e:
         log.warning("Failed to load models.yaml: %s", e)
         return {}
 
@@ -61,7 +60,7 @@ def fetch_ollama_models() -> list[dict]:
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read())
         return data.get("models", [])
-    except Exception as e:
+    except (OSError, ValueError) as e:  # URLError is an OSError; bad JSON is a ValueError
         log.warning("Cannot reach Ollama: %s", e)
         return []
 
@@ -73,7 +72,8 @@ def fetch_running_models() -> list[dict]:
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read())
         return data.get("models", [])
-    except Exception:
+    except (OSError, ValueError) as e:
+        log.warning("Cannot fetch running models: %s", e)
         return []
 
 
@@ -170,13 +170,13 @@ def delete(name: str) -> bool:
             headers={"Content-Type": "application/json"},
             method="DELETE",
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30):
             pass
         # Remove from registry
         _models.pop(name, None)
         save_profiles(_models)
         return True
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log.error("Failed to delete model %s: %s", name, e)
         return False
 
