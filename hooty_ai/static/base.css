@@ -1,0 +1,65 @@
+/* Shared by every Hooty page: colours, fonts, and the top navigation. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
+
+:root {
+  --bg:         #0d0d0d;
+  --panel:      #141414;
+  --panel2:     #1a1a1a;
+  --border:     #2a2a2a;
+  --accent:     #60b4ff;
+  --accent-dim: #60b4ff22;
+  --text:       #e8e8e8;
+  --text-dim:   #666;
+  --text-mid:   #999;
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'IBM Plex Sans', sans-serif;
+  --nav-h: 44px;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.topnav {
+  flex: 0 0 var(--nav-h);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.topnav-brand {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  margin-right: 16px;
+  letter-spacing: 0.5px;
+}
+
+.topnav-link {
+  color: var(--text-mid);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+.topnav-link:hover { color: var(--text); background: var(--panel2); }
+.topnav-link.active { color: var(--accent); background: var(--accent-dim); }
+
+.page {
+  flex: 1;
+  min-height: 0;   /* lets the page scroll inside the flex column */
+  overflow: auto;
+}
