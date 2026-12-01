@@ -988,10 +988,16 @@ def senior_review(
     # Extract and apply any file blocks
     files = extract_files_from_agent_output(output, [])
     for rel_path, content in files.items():
+        if "\n" in rel_path or len(rel_path) > 255:
+            log(f"  ✗ Senior model returned invalid file path (skipped): {rel_path[:80]}...", YELLOW)
+            continue
         full_path = project_dir / rel_path
-        full_path.parent.mkdir(parents=True, exist_ok=True)
-        full_path.write_text(content)
-        log(f"  ✓ Senior model wrote {rel_path}", GREEN)
+        try:
+            full_path.parent.mkdir(parents=True, exist_ok=True)
+            full_path.write_text(content)
+            log(f"  ✓ Senior model wrote {rel_path}", GREEN)
+        except OSError as e:
+            log(f"  ✗ Senior model could not write {rel_path}: {e}", YELLOW)
 
     # Return everything after the last code block as the summary, or a generic one
     summary = re.sub(r"```.*?```", "", output, flags=re.DOTALL).strip()
@@ -1344,7 +1350,7 @@ def extract_files_from_agent_output(output: str, expected_files: list[str]) -> d
     #   [FILE: src/foo.ts]
     #   <content>
     #   ```
-    for m in re.finditer(r"```(?:\w+)?\n\[FILE:\s*(.+?)\]\n(.*?)```", output, re.DOTALL):
+    for m in re.finditer(r"```(?:\w+)?\n\[FILE:\s*([^\n]+?)\]\n(.*?)```", output, re.DOTALL):
         files[m.group(1).strip()] = m.group(2).strip()
     if files:
         return files
@@ -1354,7 +1360,7 @@ def extract_files_from_agent_output(output: str, expected_files: list[str]) -> d
     #   ```ts
     #   <content>
     #   ```
-    for m in re.finditer(r"\[FILE:\s*(.+?)\]\s*\n```(?:\w+)?\n(.*?)```", output, re.DOTALL):
+    for m in re.finditer(r"\[FILE:\s*([^\n]+?)\]\s*\n```(?:\w+)?\n(.*?)```", output, re.DOTALL):
         files[m.group(1).strip()] = m.group(2).strip()
     if files:
         return files
@@ -1364,7 +1370,7 @@ def extract_files_from_agent_output(output: str, expected_files: list[str]) -> d
     #   // [FILE: src/foo.ts]   or   # [FILE: src/foo.ts]
     #   <content>
     #   ```
-    for m in re.finditer(r"```(?:\w+)?\n(?://|#)\s*\[FILE:\s*(.+?)\]\n(.*?)```", output, re.DOTALL):
+    for m in re.finditer(r"```(?:\w+)?\n(?://|#)\s*\[FILE:\s*([^\n]+?)\]\n(.*?)```", output, re.DOTALL):
         files[m.group(1).strip()] = m.group(2).strip()
     if files:
         return files
@@ -1492,6 +1498,9 @@ async def run_agent(
 
         if files:
             for rel_path, content in files.items():
+                if "\n" in rel_path or len(rel_path) > 255:
+                    log(f"  ✗ Agent {subtask.id} returned invalid path (skipped): {rel_path[:80]}...", YELLOW)
+                    continue
                 if rel_path not in subtask.files_to_write:
                     log(f"  ⚠ Agent {subtask.id} wrote undeclared file: {rel_path} — skipped", YELLOW)
                     continue
