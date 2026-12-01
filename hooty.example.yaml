@@ -1,0 +1,52 @@
+# Hooty AI settings. Copy to data/hooty.yaml (or $HOOTY_DATA_DIR/hooty.yaml) and edit.
+# Everything is optional: anything left out uses the default shown here.
+# Environment variables win over this file: HOOTY_HOST, HOOTY_PORT, OLLAMA_BASE, BRAVE_API_KEY.
+
+server:
+  host: 0.0.0.0          # 0.0.0.0 = reachable from your LAN; 127.0.0.1 = this machine only
+  port: 7840
+
+ollama:
+  url: http://localhost:11434
+  timeout: 300           # seconds
+
+user:
+  name: ""               # added to the system prompt if set
+  timezone: ""           # e.g. America/Toronto; empty = this machine's timezone
+
+system_instructions: |
+  You are a helpful AI assistant running locally.
+  Be concise and direct. Cite sources when using search results.
+  Today is {date} ({day_of_week}).
+
+routing:                 # task type -> model, used by GET /api/route
+  default: qwen3:8b
+  coding: qwen2.5-coder:14b
+  vision: qwen2.5vl:7b
+  reasoning: cogito:8b
+
+tools:
+  enabled: true          # master switch for tools and context injection
+  max_rounds: 5          # tool calls per request before the model must answer
+
+search:
+  enabled: true
+  auto_search: true      # search up front for models without native tool calling
+  brave_api_key: ""      # optional; DuckDuckGo is used without one
+
+files:
+  allowed_paths:         # the only folders models may read (cannot be changed via the API)
+    - ~/Documents
+    - ~/Desktop
+    - ~/Downloads
+
+python:
+  enabled: false         # opt-in; NOT a real sandbox (cannot be changed via the API)
+  timeout: 10
+  output_cap: 5120
+
+memory:
+  max_entries: 100
+
+context:
+  default_num_ctx: 8192  # context window assumed when a model doesn't set num_ctx

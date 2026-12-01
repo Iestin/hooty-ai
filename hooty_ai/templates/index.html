@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>hooty-ai</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">hooty-ai</div>
+    <div class="status-bar">
+      <span id="ollama-status"><span class="status-dot"></span>checking...</span>
+      <span id="running-status"></span>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="models">Models</button>
+    <button class="tab" data-tab="rules">Rules</button>
+    <button class="tab" data-tab="routing">Routing</button>
+  </div>
+
+  <!-- Models Tab -->
+  <div class="tab-content active" id="tab-models">
+
+    <!-- Pull model -->
+    <div class="panel">
+      <div class="panel-title">Pull Model</div>
+      <div class="pull-row">
+        <input type="text" id="pull-name" placeholder="e.g. llama3:8b, qwen3:8b">
+        <button class="btn btn-accent" onclick="pullModel()">Pull</button>
+        <button class="btn btn-sm" onclick="syncModels()">Sync</button>
+      </div>
+      <div class="pull-status" id="pull-status"></div>
+    </div>
+
+    <!-- Running models -->
+    <div class="panel" id="running-panel" style="display:none">
+      <div class="panel-title">Loaded in Memory</div>
+      <div class="running-models" id="running-models"></div>
+    </div>
+
+    <!-- Models grid -->
+    <div class="models-grid" id="models-grid"></div>
+  </div>
+
+  <!-- Rules Tab -->
+  <div class="tab-content" id="tab-rules">
+    <div class="panel">
+      <div class="panel-title">System Instructions</div>
+      <label>Global system prompt (injected into all chats)</label>
+      <textarea id="rules-instructions" rows="6"></textarea>
+
+      <label>User Name</label>
+      <input type="text" id="rules-user-name" placeholder="Your name (optional)">
+
+      <label>Timezone</label>
+      <input type="text" id="rules-timezone" placeholder="e.g. America/Toronto">
+
+      <div style="margin-top:16px">
+        <button class="btn btn-accent" onclick="saveRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Routing Tab -->
+  <div class="tab-content" id="tab-routing">
+    <div class="panel">
+      <div class="panel-title">Task-to-Model Routing</div>
+      <p style="font-size:12px;color:var(--text-dim);margin-bottom:16px">
+        When projects request a model via <code>/api/route?task=coding</code>, hooty-ai returns the mapped model.
+      </p>
+      <table class="routing-table">
+        <thead>
+          <tr><th>Task Type</th><th>Model</th></tr>
+        </thead>
+        <tbody id="routing-body"></tbody>
+      </table>
+      <div style="margin-top:16px">
+        <button class="btn btn-accent" onclick="saveRouting()">Save Routing</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Edit Modal -->
+<div class="modal-overlay" id="edit-modal">
+  <div class="modal">
+    <div class="modal-title" id="edit-modal-title">Edit Model</div>
+
+    <label>Display Name</label>
+    <input type="text" id="edit-display-name">
+
+    <label>Capabilities (detected from Ollama)</label>
+    <div class="readonly-field" id="edit-capabilities"></div>
+
+    <label>Use Cases (comma-separated: general, coding, vision, reasoning, daily_driver, etc.)</label>
+    <input type="text" id="edit-use-cases">
+
+    <label>Temperature</label>
+    <input type="text" id="edit-temperature">
+
+    <label>Notes</label>
+    <textarea id="edit-notes" rows="3"></textarea>
+
+    <input type="hidden" id="edit-model-name">
+
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-accent" onclick="saveModelEdit()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

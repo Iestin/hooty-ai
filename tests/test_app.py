@@ -1,32 +1,52 @@
-"""HTTP-level tests using Flask's test client (no real server or Ollama needed)."""
-
-import pytest
-
-import app as hooty_app
+"""Dashboard/management API."""
 
 
-@pytest.fixture
-def client():
-    return hooty_app.app.test_client()
+def test_health(client):
+    data = client.get("/api/health").get_json()
+    assert data["status"] == "ok"
+    assert data["models_count"] == 3
 
 
-def test_route_endpoint(client):
-    data = client.get("/api/route?message=fix this python bug").get_json()
-    assert data["task_type"] == "coding"
+def test_health_degraded_when_ollama_down(client, ollama):
+    ollama.down = True
+    assert client.get("/api/health").get_json()["status"] == "degraded"
 
 
-def test_models_endpoint_hides_internal_fields(client, add_model):
-    add_model("qwen3:8b", ["chat"], _ollama={"digest": "abc"})
-    data = client.get("/api/models").get_json()
-    assert "_ollama" not in data["qwen3:8b"]
+def test_dashboard_renders(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"static/app.js" in response.data
 
 
 def test_unknown_model_returns_404(client):
     assert client.get("/api/models/nope:1b").status_code == 404
 
 
-def test_patch_only_updates_allowed_keys(client, add_model):
-    add_model("qwen3:8b", ["chat"])
-    data = client.patch("/api/models/qwen3:8b", json={"notes": "fast", "evil": 1}).get_json()
+def test_patch_saves_notes(client):
+    data = client.patch("/api/models/qwen3:8b", json={"notes": "fast"}).get_json()
     assert data["notes"] == "fast"
-    assert "evil" not in data
+
+
+def test_patch_rejects_detected_fields(client):
+    response = client.patch("/api/models/qwen3:8b", json={"capabilities": ["vision"]})
+    assert response.status_code == 400
+
+
+def test_settings_api_round_trip(client):
+    client.put("/api/rules", json={"user": {"name": "Sam"}})
+    assert client.get("/api/rules").get_json()["user"]["name"] == "Sam"
+
+
+def test_settings_api_cannot_enable_python(client):
+    response = client.put("/api/rules", json={"python": {"enabled": True}})
+    assert response.status_code == 400
+
+
+def test_invalid_json_body(client):
+    response = client.post("/api/chat", data="not json", content_type="application/json")
+    assert response.status_code == 400
+
+
+def test_delete_model(client, ollama):
+    assert client.delete("/api/models/gemma3:12b").get_json() == {"ok": True}
+    assert "gemma3:12b" not in ollama.models

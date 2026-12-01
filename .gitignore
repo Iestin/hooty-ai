@@ -4,10 +4,8 @@ __pycache__/
 *.pyo
 .venv/
 
-# Data files (user-specific, generated at runtime)
-data/models.yaml
-data/memory.json
-data/brave_api_key.txt
+# Runtime data: settings, model notes, memories (user-specific)
+data/
 
 # Logs
 *.log
