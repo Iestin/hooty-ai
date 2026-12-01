@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# startup.sh — Enable or disable Cove Chat auto-start on login
+#
+# Usage:
+#   ~/cove-chat/startup.sh
+
+set -euo pipefail
+
+INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV="$INSTALL_DIR/.venv"
+LABEL="com.cove-chat.ui"
+PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
+
+BOLD=$'\033[1m'
+GREEN=$'\033[0;32m'
+YELLOW=$'\033[1;33m'
+RED=$'\033[0;31m'
+RESET=$'\033[0m'
+
+ok()  { printf "  ${GREEN}✓${RESET} %s\n" "$*"; }
+warn(){ printf "  ${YELLOW}⚠${RESET}  %s\n" "$*"; }
+die() { printf "\n  ${RED}✗ %s${RESET}\n\n" "$*" >&2; exit 1; }
+
+if [[ "$(uname)" != "Darwin" ]]; then
+    die "This script is for macOS. On Linux use systemd manually."
+fi
+
+if launchctl list "$LABEL" &>/dev/null; then
+    STATUS="enabled"
+else
+    STATUS="disabled"
+fi
+
+echo
+echo "  ${BOLD}Cove Chat auto-start${RESET}  (current: ${STATUS})"
+echo
+printf "  Enable or disable auto-start on login? [enable/disable]: "
+read -r _ans
+
+case "$_ans" in
+    enable)
+        mkdir -p "$HOME/Library/LaunchAgents"
+        cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+    "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${VENV}/bin/python</string>
+        <string>-m</string>
+        <string>gunicorn</string>
+        <string>--bind</string>
+        <string>0.0.0.0:7843</string>
+        <string>--workers</string>
+        <string>1</string>
+        <string>--worker-class</string>
+        <string>gthread</string>
+        <string>--threads</string>
+        <string>20</string>
+        <string>--timeout</string>
+        <string>0</string>
+        <string>--keep-alive</string>
+        <string>65</string>
+        <string>--chdir</string>
+        <string>${INSTALL_DIR}/ui</string>
+        <string>app:app</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/cove-chat.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/cove-chat.log</string>
+</dict>
+</plist>
+PLIST
+        launchctl unload "$PLIST" 2>/dev/null || true
+        launchctl load "$PLIST"
+        ok "Auto-start enabled — Cove Chat will start on login"
+        ok "Running now at http://localhost:7843"
+        ;;
+    disable)
+        if [[ -f "$PLIST" ]]; then
+            launchctl unload "$PLIST" 2>/dev/null || true
+            rm -f "$PLIST"
+        fi
+        ok "Auto-start disabled"
+        ;;
+    *)
+        die "Please type 'enable' or 'disable'"
+        ;;
+esac
+
+echo
