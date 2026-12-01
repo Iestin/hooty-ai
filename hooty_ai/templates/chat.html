@@ -57,7 +57,11 @@
         <input type="file" id="attach-input" multiple
                accept="image/*,text/*,.pdf,.py,.js,.ts,.jsx,.tsx,.json,.yaml,.yml,.md,.sh,.rb,.go,.rs,.java,.c,.cpp,.h,.css,.html,.sql,.csv,.env,.toml,.ini,.xml"
                style="display:none">
-        <button class="tools-toggle-btn active" id="tools-toggle-btn">Tools: on</button>
+        <label class="tools-switch" id="tools-switch">
+          <input type="checkbox" id="tools-toggle" role="switch" checked>
+          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          <span class="switch-label">Tools</span>
+        </label>
         <textarea id="msg-input" placeholder="Message…" rows="1"></textarea>
         <button class="stop-btn" id="stop-btn">■ Stop</button>
         <button class="send-btn" id="send-btn">Send</button>

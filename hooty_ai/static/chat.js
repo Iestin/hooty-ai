@@ -39,7 +39,8 @@ const overlay          = document.getElementById('sidebar-overlay');
 const attachBtn        = document.getElementById('attach-btn');
 const attachInput      = document.getElementById('attach-input');
 const attachPreviews   = document.getElementById('attach-previews');
-const toolsToggleBtn   = document.getElementById('tools-toggle-btn');
+const toolsToggle      = document.getElementById('tools-toggle');
+const toolsSwitch      = document.getElementById('tools-switch');
 const chatSearchInput  = document.getElementById('chat-search');
 const lightbox         = document.getElementById('lightbox');
 const lightboxImg      = document.getElementById('lightbox-img');
@@ -671,15 +672,14 @@ document.getElementById('rename-input').addEventListener('keydown', e => {
 // ── Tools toggle ──────────────────────────────────────────────────────────────
 /** Tools let the model search the web, calculate, read documents, and use memory. */
 function showToolsState() {
-  toolsToggleBtn.classList.toggle('active', toolsEnabled);
-  toolsToggleBtn.textContent = toolsEnabled ? 'Tools: on' : 'Tools: off';
-  toolsToggleBtn.title = toolsEnabled
-    ? 'Tools on: the model can search the web, calculate, read your documents, and use memory. Click to turn off.'
-    : 'Tools off: the model answers from its own knowledge only. Click to turn on.';
+  toolsToggle.checked = toolsEnabled;
+  toolsSwitch.title = toolsEnabled
+    ? 'Tools on: the model can search the web, calculate, read your documents, and use memory.'
+    : 'Tools off: the model answers from its own knowledge only.';
 }
 
-toolsToggleBtn.addEventListener('click', () => {
-  toolsEnabled = !toolsEnabled;
+toolsToggle.addEventListener('change', () => {
+  toolsEnabled = toolsToggle.checked;
   showToolsState();
   if (currentChatId) {
     fetch(`${CHAT_API}/chats/${currentChatId}`, {
