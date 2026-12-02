@@ -289,6 +289,7 @@ async function loadRules() {
     document.getElementById('rules-instructions').value = currentRules.system_instructions || '';
     document.getElementById('rules-user-name').value = (currentRules.user || {}).name || '';
     document.getElementById('rules-timezone').value = (currentRules.user || {}).timezone || '';
+    renderRoutingTable();  // models may have loaded first, before the routing was known
   } catch {}
 }
 
