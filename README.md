@@ -4,7 +4,7 @@
 
 A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your local models tools, web search, memory, and a knowledge base, and puts them behind a chat app, a coding pipeline, and a management dashboard. Everything runs on your own machine.
 
-![Hooty's Chat app: a model uses the calculator tool to split a dinner bill, with the tool step and its thinking shown](docs/chat.png)
+![Hooty's Chat app: qwen3:8b uses the calculator tool to split a dinner bill, with the tool's result expanded](docs/screenshots/chat.png)
 
 | Section | What it's for |
 |---|---|
@@ -23,6 +23,20 @@ A local AI workspace built on [Ollama](https://ollama.com). Hooty gives your loc
           ▼
    Ollama :11434   model inference
 ```
+
+## Screenshots
+
+Taken from a demo instance with sample data. Code's screenshots are in [Code](#code).
+
+| | |
+|---|---|
+| ![A chat where the model searches the user's uploaded garden plan and cites it](docs/screenshots/chat-documents.png) | ![Manage → Models: installed models with capabilities read from Ollama](docs/screenshots/manage-models.png) |
+| **Chat** answers from your own documents and cites the file | **Manage → Models**: capabilities and context length come from Ollama |
+| ![Manage → Memory: saved facts about the user, each with a Forget button](docs/screenshots/manage-memory.png) | ![Manage → Accounts: a GitHub and a Bitbucket account, each signed in](docs/screenshots/manage-accounts.png) |
+| **Manage → Memory**: facts saved only when you ask | **Manage → Accounts**: each account has its own logins and projects |
+
+![Help page: what each section does and a table of tools with example questions](docs/screenshots/help.png)
+<p align="center"><b>Help</b> explains tools, memory, documents, and Code in plain language</p>
 
 ## Features
 
@@ -140,6 +154,8 @@ task (prompt · tasks.md · issue)
   5. Ship     commit, push, and open a pull request (GitHub) or merge request (GitLab)
 ```
 
+![Code → Jobs: the new-job form next to a finished job's live log, from planning to opening pull request #7](docs/screenshots/code-jobs.png)
+
 On the **Code** page, pick an account and project, describe the task, and start a job. The log streams live; you can stop, retry, or remove jobs. **Plan** mode instead breaks a big feature into issues and/or a `tasks.md`. Options: **Dry run** (plan only), **Skip PR**, and **Local only** (a "senior" Ollama model replaces Claude; it's also the fallback when Claude is unavailable). **+ New project** and **Clone project** set up repos.
 
 The Code page has sub-tabs, which you can link to: **Jobs** (`/code`), **Reviews** (`/code#reviews`), and **Chat** (`/code/chat`).
@@ -151,7 +167,11 @@ The Code page has sub-tabs, which you can link to: **Jobs** (`/code`), **Reviews
 - **Fix with Claude** checks out the PR branch, lets Claude address the review and comments and commit, pushes the branch, and switches the project back to the branch it was on. It refuses to start if the project has uncommitted changes.
 - **Merge** with a merge commit (the default), squash, or rebase, optionally deleting the branch.
 
+![Code → Reviews: open pull requests on the left; on the right, PR #7 with Claude's editable review, Post review, Fix with Claude, and the diff with a file comment](docs/screenshots/code-reviews.png)
+
 **Chat.** The Chat app, for one project at a time: pick an account and project in the sidebar, then chat with a local tool-calling model (e.g. `qwen3:8b`). These chats only appear here, never in the normal Chat tab, and only they get the project tools, on top of the usual ones (the project's `read_file` replaces the normal one in these chats):
+
+![Code → Chat: qwen3:8b reads a file, edits it, and commits, with each tool step shown](docs/screenshots/code-chat.png)
 
 | Tool | What it does |
 |---|---|
@@ -274,7 +294,7 @@ Then run `systemctl --user enable --now hooty-ai`.
 
 ```bash
 .venv/bin/pip install -e '.[dev]'   # adds pytest and ruff
-.venv/bin/pytest                    # ~300 tests, no Ollama, Claude, or Docker needed
+.venv/bin/pytest                    # ~390 tests, no Ollama, Claude, or Docker needed
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
 
@@ -285,6 +305,7 @@ Tests run against an in-memory fake Ollama (`tests/fake_ollama.py`, built on htt
 ```
 hooty_ai/
   app.py          Flask app factory and HTTP routes
+  auth.py         Password login for the web UI
   chat.py         Chat pipeline: system prompt, tool loop, streaming
   enhance.py      Context injection for models without tool calling
   knowledge.py    Document store and full-text search (SQLite FTS5)
@@ -309,7 +330,7 @@ hooty_ai/
     jobs.py       Background jobs (tmux or a detached process) and their logs
     requirements.py  Which programs Code needs, for the setup guidance
     web.py        The /code page (Jobs and Reviews tabs), /code/chat, and the Code API
-  templates/      base.html (top nav), chat.html, code.html, manage.html
+  templates/      base.html (top nav), chat, code, manage, help, and login pages
   static/         Per-page CSS/JS; vendor/ holds marked + DOMPurify for Markdown
 ```
 
