@@ -440,6 +440,7 @@ label:first-child { margin-top: 0; }
 
 /* ── Accounts (Code) ── */
 .account .badge { margin-left: 6px; vertical-align: middle; }
+.account-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .account-status {
   display: flex;
   flex-wrap: wrap;

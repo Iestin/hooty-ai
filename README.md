@@ -170,7 +170,7 @@ Every path is resolved inside the project first, so `..`, absolute paths, and sy
 | Claude Code login | `~/.claude-<account>` |
 | GitHub / GitLab / Bitbucket login | `~/.config/gh-<account>`, `~/.config/glab-<account>` |
 
-Add accounts and connect source control tokens in **Manage → Accounts**. **Manage → Prompts** edits the quality rules given to the local agents and the instructions given to the reviewer. Each project needs a `CLAUDE.md` describing it, its conventions, and its test commands.
+Add, connect, and remove accounts in **Manage → Accounts** (an account can only be removed once it has no projects). **Manage → Prompts** edits the quality rules given to the local agents and the instructions given to the reviewer. Each project needs a `CLAUDE.md` describing it, its conventions, and its test commands.
 
 **Requirements.** Code runs these on the server. If Claude Code isn't installed, the Code page shows what to install instead of the job form.
 

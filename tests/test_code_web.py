@@ -73,6 +73,7 @@ def response_ok(response):
         ("post", "/code/api/jobs"),
         ("get", "/code/api/accounts/details"),
         ("post", "/code/api/accounts/create"),
+        ("delete", "/code/api/accounts/work"),
         ("get", "/code/api/context"),
         ("post", "/code/api/context"),
     ],
@@ -121,6 +122,31 @@ def test_create_account(client, projects, home):
     assert (projects / "client-1").is_dir()
     assert (home / ".config" / "glab-client-1").is_dir()
     assert response.get_json()["platform"] == "gitlab"
+
+
+def test_remove_account(client, projects, home):
+    for folder in (".claude-work", ".config/gh-work", ".config/glab-work"):
+        (home / folder).mkdir(parents=True)
+    (projects / "work" / ".DS_Store").write_text("")
+    response = client.delete("/code/api/accounts/work")
+    assert response.status_code == 200
+    assert not (projects / "work").exists()
+    assert not any(
+        (home / p).exists() for p in (".claude-work", ".config/gh-work", ".config/glab-work")
+    )
+
+
+def test_remove_account_keeps_projects(client, projects, home):
+    (home / ".claude-personal").mkdir()
+    response = client.delete("/code/api/accounts/personal")
+    assert response.status_code == 409
+    assert (projects / "personal" / "api" / "tasks.md").exists()
+    assert (home / ".claude-personal").is_dir()
+
+
+@pytest.mark.parametrize("name", ["..", "nobody"])
+def test_remove_unknown_account(client, projects, name):
+    assert client.delete(f"/code/api/accounts/{name}").status_code == 404
 
 
 @pytest.mark.parametrize("name", ["", "../evil", "a/b", "-x", "a b"])
