@@ -54,7 +54,21 @@ Taken from a demo instance with sample data. Code's screenshots are in [Code](#c
 
 ## Quick start
 
-Requires Python 3.10+ and [Ollama](https://ollama.com) with at least one model (`ollama pull qwen3:8b`).
+Requires Python 3.10+, git, and [Ollama](https://ollama.com) with at least one model. Install them first:
+
+```bash
+# macOS (Homebrew)
+brew install python git ollama && brew services start ollama
+
+# Linux (Debian/Ubuntu; use your distro's package manager elsewhere)
+sudo apt install python3 python3-venv git
+curl -fsSL https://ollama.com/install.sh | sh
+
+# Then, on either
+ollama pull qwen3:8b
+```
+
+On Windows, use WSL2 (see [Windows](#windows-wsl2) below). Then install Hooty:
 
 ```bash
 git clone https://github.com/Iestin/hooty-ai.git
@@ -74,7 +88,31 @@ curl localhost:7840/api/chat -d '{
 }'
 ```
 
-On macOS, `./install.sh` does the same and registers a LaunchAgent so Hooty AI starts on login. See [Running as a service](#running-as-a-service) for Linux.
+To start Hooty automatically, see [Running as a service](#running-as-a-service): `./install.sh` on macOS, a systemd service on Linux.
+
+### Windows (WSL2)
+
+Hooty runs on Windows through WSL2, Windows' built-in Linux. Running it directly on Windows isn't supported: Chat and Manage may work, but Code needs Linux or macOS.
+
+1. In PowerShell as administrator, run `wsl --install`, restart, and finish creating your Ubuntu user.
+2. Open **Ubuntu** from the Start menu and follow the Linux steps above. Install Ollama inside Ubuntu too; NVIDIA GPUs work there with the normal Windows driver.
+3. Open <http://localhost:7840> in your Windows browser.
+
+To reach Hooty from other devices (see [Use it from other devices](#use-it-from-other-devices)), WSL needs mirrored networking, because by default it sits behind its own private network:
+
+1. Create `%UserProfile%\.wslconfig` with:
+   ```ini
+   [wsl2]
+   networkingMode=mirrored
+   ```
+2. In PowerShell as administrator, allow Hooty's port through WSL's firewall:
+   ```powershell
+   New-NetFirewallHyperVRule -Name Hooty -DisplayName "Hooty AI" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 7840
+   ```
+3. Run `wsl --shutdown`, then open Ubuntu again.
+4. For Tailscale, install the normal Windows app (not the Linux one inside Ubuntu). Other devices use the Windows PC's name.
+
+WSL can shut down after you close its last terminal, which stops Hooty. Keep an Ubuntu window open while you use it.
 
 ## How it works
 
@@ -313,7 +351,16 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Then run `systemctl --user enable --now hooty-ai`.
+Then turn it on, and let it run even when you're not logged in:
+
+```bash
+systemctl --user enable --now hooty-ai
+sudo loginctl enable-linger $USER     # keep it running after you log out
+journalctl --user -u hooty-ai -f      # logs
+systemctl --user restart hooty-ai     # restart
+```
+
+On WSL this needs systemd, which new Ubuntu installs have on (check `/etc/wsl.conf` for `systemd=true`).
 
 ## Development
 
