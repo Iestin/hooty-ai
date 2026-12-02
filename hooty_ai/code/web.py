@@ -278,7 +278,7 @@ def build_job(body: dict, svc: CodeService) -> tuple[list[str], dict]:
             raise JobRequestError("Unknown plan output")
         source = f"{output}-plan:{feature}"
         summary = f"plan: {feature[:80]}"
-        agents, no_pr = 1, False  # plan mode is Claude-only and always opens a PR
+        agents, no_pr = 1, False  # plan mode runs no agents and always opens a PR
     elif mode == "task":
         model = _model_option(body, "model", required=True)
         source_type = body.get("source_type", "prompt")

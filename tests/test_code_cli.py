@@ -122,6 +122,32 @@ def test_tasks_plan_writes_tasks_md(config, tmp_path, home, monkeypatch):
     assert "### 1. First" in text and "Do one" in text and "### 2. Second" in text
 
 
+def test_tasks_plan_local_only_uses_the_senior_model(config, tmp_path, home, monkeypatch, capsys):
+    items = [{"title": "First", "description": "Do one"}]
+    monkeypatch.setattr(pipeline, "run_claude", lambda *a, **k: pytest.fail("ran claude"))
+    monkeypatch.setattr(pipeline.agents, "run_senior_model", lambda *a, **k: json.dumps(items))
+    args = parse(
+        *("--source", "tasks-plan:build it", "--project-dir", str(tmp_path)),
+        *("--no-claude", "--senior-model", "s:1"),
+    )
+    assert pipeline.main(args, config) == 0
+    out = capsys.readouterr().out
+    assert "Planner:  s:1 (local only)" in out and "Model:" not in out
+    assert "### 1. First" in (tmp_path / "tasks.md").read_text()
+
+
+def test_tasks_plan_falls_back_to_the_senior_model(config, tmp_path, home, monkeypatch):
+    items = [{"title": "First", "description": "Do one"}]
+    monkeypatch.setattr(pipeline, "run_claude", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline.agents, "run_senior_model", lambda *a, **k: json.dumps(items))
+    args = parse(
+        *("--source", "tasks-plan:build it", "--project-dir", str(tmp_path)),
+        *("--senior-model", "s:1"),
+    )
+    assert pipeline.main(args, config) == 0
+    assert "### 1. First" in (tmp_path / "tasks.md").read_text()
+
+
 def test_platform_detection(home):
     assert platforms.detect_platform("x") == "bitbucket"
     (home / ".config" / "glab-x").mkdir(parents=True)
