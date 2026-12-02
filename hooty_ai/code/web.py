@@ -160,6 +160,18 @@ def create_account():
     return jsonify(platforms.account_details(name, service().projects_dir))
 
 
+@code_app.route("/api/accounts/<account>", methods=["DELETE"])
+def remove_account(account: str):
+    projects_dir = service().projects_dir
+    if not is_name(account) or not (projects_dir / account).is_dir():
+        return error_response("Account not found", 404)
+    try:
+        platforms.remove_account(account, projects_dir)
+    except platforms.AccountInUseError as e:
+        return error_response(str(e), 409)
+    return jsonify({"ok": True})
+
+
 @code_app.route("/api/accounts/<account>/auth/sc", methods=["POST"])
 def save_login(account: str):
     if not _known_account(account):
@@ -278,7 +290,7 @@ def build_job(body: dict, svc: CodeService) -> tuple[list[str], dict]:
             raise JobRequestError("Unknown plan output")
         source = f"{output}-plan:{feature}"
         summary = f"plan: {feature[:80]}"
-        agents, no_pr = 1, False  # plan mode is Claude-only and always opens a PR
+        agents, no_pr = 1, False  # plan mode runs no agents and always opens a PR
     elif mode == "task":
         model = _model_option(body, "model", required=True)
         source_type = body.get("source_type", "prompt")

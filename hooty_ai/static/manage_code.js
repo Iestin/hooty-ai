@@ -28,7 +28,11 @@ function renderAccount(a) {
     ? '<input type="text" class="sc-username" placeholder="Bitbucket username" style="max-width:200px">' : '';
   return `
     <div class="panel account" data-account="${name}">
-      <div class="panel-title">${name} <span class="badge badge-cap">${platform}</span></div>
+      <div class="panel-title account-title">
+        <span>${name} <span class="badge badge-cap">${platform}</span></span>
+        <button class="btn btn-danger btn-sm" data-action="remove" data-account="${name}"
+          ${a.project_count ? 'disabled title="Move or delete its projects first"' : ''}>Remove</button>
+      </div>
       <div class="account-status">
         <span>${statusDot(a.claude_ok)}Claude ${a.claude_ok ? 'signed in' : 'not signed in'}</span>
         <span>${statusDot(a.sc_ok)}Source control ${a.sc_ok ? 'connected' : 'not connected'}</span>
@@ -97,9 +101,27 @@ async function connectAccount(button) {
   }
 }
 
+async function removeAccount(button) {
+  const account = button.dataset.account;
+  if (!confirm(`Remove the ${account} account? Its Claude and source control logins are deleted.`)) return;
+  button.disabled = true;
+  try {
+    const r = await fetch(`${CODE_API}/accounts/${encodeURIComponent(account)}`, {method: 'DELETE'});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Could not remove the account');
+    toast('Account removed', 'ok');
+    loadAccounts();
+  } catch (e) {
+    toast(e.message, 'err');
+    button.disabled = false;
+  }
+}
+
 document.addEventListener('click', e => {
-  const button = e.target.closest('[data-action="connect"]');
-  if (button) connectAccount(button);
+  const connect = e.target.closest('[data-action="connect"]');
+  if (connect) connectAccount(connect);
+  const remove = e.target.closest('[data-action="remove"]');
+  if (remove) removeAccount(remove);
 });
 
 // ── Prompts ──

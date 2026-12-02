@@ -18,6 +18,7 @@ from . import agents, git_ops, paths, platforms, prompts
 from .claude import run_claude
 from .console import BLUE, BOLD, GREEN, RESET, YELLOW, ConductError, fail, log, log_phase
 from .planning import (
+    PLAN_KINDS,
     Plan,
     TaskSource,
     check_no_overlap,
@@ -173,8 +174,11 @@ def run(args: argparse.Namespace, config: CodeConfig) -> None:
     log(f"  Source:   {args.source}")
     if args.repo:
         log(f"  Repo:     {args.repo}")
-    log(f"  Model:    {args.model}")
-    log(f"  Agents:   {args.agents}")
+    if is_plan_source(args.source):
+        log(f"  Planner:  {planner_name(args)}")
+    else:
+        log(f"  Model:    {args.model}")
+        log(f"  Agents:   {args.agents}")
     log(f"  Account:  {args.account}")
     if args.dry_run:
         log("  Mode:     DRY RUN (no execution, no commits)", YELLOW)
@@ -185,8 +189,8 @@ def run(args: argparse.Namespace, config: CodeConfig) -> None:
         task = resolve_issue_task(project_dir, args.account, parse_issue_source(args.source))
     else:
         task = resolve_task_source(args.source, project_dir)
-        if task.kind in ("github-plan", "tasks-plan", "both-plan"):
-            run_plan_mode(task, project_dir, args.account)
+        if task.kind in PLAN_KINDS:
+            run_plan_mode(task, project_dir, args, config)
             return
     ellipsis = "..." if len(task.description) > 200 else ""
     log(f"Task: {task.description[:200]}{ellipsis}", BOLD)
@@ -428,14 +432,30 @@ def log_line_counts(
 # ── Plan mode: break a feature into issues and/or tasks.md ───────────
 
 
-def run_plan_mode(task: TaskSource, project_dir: Path, account: str) -> None:
+def is_plan_source(source: str) -> bool:
+    return source.split(":", 1)[0] in PLAN_KINDS
+
+
+def planner_name(args: argparse.Namespace) -> str:
+    if args.no_claude:
+        return f"{args.senior_model} (local only)"
+    return f"Claude (fallback: {args.senior_model})" if args.senior_model else "Claude"
+
+
+def run_plan_mode(
+    task: TaskSource, project_dir: Path, args: argparse.Namespace, config: CodeConfig
+) -> None:
+    account = args.account
     platform = platforms.detect_platform(account)
+    planner = args.senior_model if args.no_claude else "Claude"
+
+    def ask(prompt: str, noun: str) -> list[dict]:
+        return _ask_for_list(prompt, project_dir, args, config, noun)
+
     if task.kind == "tasks-plan":
-        log("Breaking prompt into tasks via Claude...", BLUE)
-        items = _ask_for_list(
+        log(f"Breaking prompt into tasks via {planner}...", BLUE)
+        items = ask(
             prompts.list_prompt(task.description, "tasks", "description", "A detailed description"),
-            project_dir,
-            account,
             "task",
         )
         write_tasks_md(project_dir, task.description, items, "description")
@@ -444,42 +464,48 @@ def run_plan_mode(task: TaskSource, project_dir: Path, account: str) -> None:
 
     with_criteria = "A detailed description with acceptance criteria"
     if task.kind == "github-plan":
-        log(f"Breaking prompt into {platform.capitalize()} issues via Claude...", BLUE)
-        items = _ask_for_list(
-            prompts.list_prompt(task.description, "issues", "body", with_criteria),
-            project_dir,
-            account,
-            "issue",
-        )
+        log(f"Breaking prompt into {platform.capitalize()} issues via {planner}...", BLUE)
+        items = ask(prompts.list_prompt(task.description, "issues", "body", with_criteria), "issue")
         numbers = platforms.create_or_update_issues(items, account, project_dir, GENERATED_LABEL)
         if not numbers:
             raise fail("No issues were created.")
     else:  # both-plan
-        log(f"Breaking prompt into tasks via Claude ({platform})...", BLUE)
-        items = _ask_for_list(
-            prompts.list_prompt(task.description, "tasks", "body", with_criteria),
-            project_dir,
-            account,
-            "task",
-        )
+        log(f"Breaking prompt into tasks via {planner} ({platform})...", BLUE)
+        items = ask(prompts.list_prompt(task.description, "tasks", "body", with_criteria), "task")
         write_tasks_md(project_dir, task.description, items, "body")
         numbers = platforms.create_or_update_issues(items, account, project_dir, GENERATED_LABEL)
     if numbers:
         log(f"\n✓ {len(numbers)} issue(s) created. Run individual issues to execute them.", GREEN)
 
 
-def _ask_for_list(prompt: str, project_dir: Path, account: str, noun: str) -> list[dict]:
-    output = run_claude(prompt, project_dir, account, label="Claude")
-    if output is None:
-        raise fail(f"Claude failed to generate {noun} plan.")
+def _ask_for_list(
+    prompt: str, project_dir: Path, args: argparse.Namespace, config: CodeConfig, noun: str
+) -> list[dict]:
+    """Ask Claude (or the senior model) for a JSON list of tasks or issues."""
+
+    def ask_senior() -> str | None:
+        return agents.run_senior_model(
+            prompt, args.senior_model, config.ollama_url, timeout=args.agent_timeout
+        )
+
+    if args.no_claude:
+        log("  Local-only mode — using senior model for planning...", YELLOW)
+        output, planner = ask_senior(), args.senior_model
+    else:
+        output, planner = run_claude(prompt, project_dir, args.account, label="Claude"), "Claude"
+        if not output and args.senior_model:
+            log("  Claude unavailable — falling back to senior model for planning...", YELLOW)
+            output, planner = ask_senior(), args.senior_model
+    if not output:
+        raise fail(f"{planner} failed to generate {noun} plan.")
     items = parse_json_list(output)
     if items is None:
         log(f"Raw response: {output[:500]}", YELLOW)
-        raise fail(f"Could not parse {noun} list from Claude.")
+        raise fail(f"Could not parse {noun} list from {planner}.")
     items = [item for item in items if isinstance(item, dict)]
     if not items:
-        raise fail(f"Claude returned an empty or invalid {noun} list.")
-    log(f"  ✓ Claude generated {len(items)} {noun}s", GREEN)
+        raise fail(f"{planner} returned an empty or invalid {noun} list.")
+    log(f"  ✓ {planner} generated {len(items)} {noun}s", GREEN)
     return items
 
 

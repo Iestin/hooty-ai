@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import string
 import subprocess
 from pathlib import Path
@@ -470,6 +471,31 @@ def create_account(account: str, platform: str, projects_dir: Path) -> None:
     if platform == "gitlab":
         paths.glab_dir(account).mkdir(parents=True, exist_ok=True)
     (paths.gh_dir(account) / ".platform").write_text(platform)
+
+
+class AccountInUseError(Exception):
+    pass
+
+
+# Files macOS and Windows drop into folders on their own; they don't count as content.
+_JUNK_FILES = {".DS_Store", "Thumbs.db"}
+
+
+def remove_account(account: str, projects_dir: Path) -> None:
+    """Delete an account's logins and its (empty) projects folder.
+
+    Projects are never deleted here: the account must have none left, so no code is lost.
+    """
+    account_projects = projects_dir / account
+    if account_projects.is_dir():
+        leftovers = [p.name for p in account_projects.iterdir() if p.name not in _JUNK_FILES]
+        if leftovers:
+            raise AccountInUseError(
+                f"{account_projects} isn't empty. Move or delete its projects first."
+            )
+        shutil.rmtree(account_projects)
+    for folder in (paths.claude_dir(account), paths.gh_dir(account), paths.glab_dir(account)):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 class LoginError(Exception):
