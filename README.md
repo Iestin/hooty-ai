@@ -54,7 +54,21 @@ Taken from a demo instance with sample data. Code's screenshots are in [Code](#c
 
 ## Quick start
 
-Requires Python 3.10+ and [Ollama](https://ollama.com) with at least one model (`ollama pull qwen3:8b`).
+Requires Python 3.10+, git, and [Ollama](https://ollama.com) with at least one model. Install them first:
+
+```bash
+# macOS (Homebrew)
+brew install python git ollama && brew services start ollama
+
+# Linux (Debian/Ubuntu; use your distro's package manager elsewhere)
+sudo apt install python3 python3-venv git
+curl -fsSL https://ollama.com/install.sh | sh
+
+# Then, on either
+ollama pull qwen3:8b
+```
+
+On Windows, use WSL2 (see [Windows](#windows-wsl2) below). Then install Hooty:
 
 ```bash
 git clone https://github.com/Iestin/hooty-ai.git
@@ -74,7 +88,31 @@ curl localhost:7840/api/chat -d '{
 }'
 ```
 
-On macOS, `./install.sh` does the same and registers a LaunchAgent so Hooty AI starts on login. See [Running as a service](#running-as-a-service) for Linux.
+To start Hooty automatically, see [Running as a service](#running-as-a-service): `./install.sh` on macOS, a systemd service on Linux.
+
+### Windows (WSL2)
+
+Hooty runs on Windows through WSL2, Windows' built-in Linux. Running it directly on Windows isn't supported: Chat and Manage may work, but Code needs Linux or macOS.
+
+1. In PowerShell as administrator, run `wsl --install`, restart, and finish creating your Ubuntu user.
+2. Open **Ubuntu** from the Start menu and follow the Linux steps above. Install Ollama inside Ubuntu too; NVIDIA GPUs work there with the normal Windows driver.
+3. Open <http://localhost:7840> in your Windows browser.
+
+To reach Hooty from other devices (see [Use it from other devices](#use-it-from-other-devices)), WSL needs mirrored networking, because by default it sits behind its own private network:
+
+1. Create `%UserProfile%\.wslconfig` with:
+   ```ini
+   [wsl2]
+   networkingMode=mirrored
+   ```
+2. In PowerShell as administrator, allow Hooty's port through WSL's firewall:
+   ```powershell
+   New-NetFirewallHyperVRule -Name Hooty -DisplayName "Hooty AI" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 7840
+   ```
+3. Run `wsl --shutdown`, then open Ubuntu again.
+4. For Tailscale, install the normal Windows app (not the Linux one inside Ubuntu). Other devices use the Windows PC's name.
+
+WSL can shut down after you close its last terminal, which stops Hooty. Keep an Ubuntu window open while you use it.
 
 ## How it works
 
@@ -220,6 +258,31 @@ Chat is the former Cove Chat, now part of Hooty (its history is kept in this rep
 mkdir -p data/chats && cp ~/cove-chat/chats/*.json data/chats/
 ```
 
+## Use it from other devices
+
+Hooty listens on your whole network by default, so a phone, tablet, or laptop can open it in a browser and sign in. The server has to be on and awake (on macOS, turn off sleep in System Settings → Energy, or run `sudo pmset -a sleep 0`).
+
+**On the same Wi-Fi:** open `http://<server-ip>:7840`. Find the IP with `ipconfig getifaddr en0` (macOS) or `hostname -I` (Linux).
+
+**From anywhere, with [Tailscale](https://tailscale.com):** Tailscale is a free private network for your own devices. It encrypts traffic between them, so Hooty stays off the public internet and plain `http://` is safe.
+
+1. Install Tailscale on the server and sign in:
+   ```bash
+   brew install --cask tailscale                       # macOS, then open the app and sign in
+   curl -fsSL https://tailscale.com/install.sh | sh    # Linux
+   sudo tailscale up
+   ```
+2. Install the Tailscale app on each phone or laptop and sign in with the same account.
+3. Open `http://<server-name>:7840`. The name is shown in the Tailscale app or by `tailscale status`.
+
+Optional extras:
+
+| Want | Do this |
+|---|---|
+| An `https://` address (some phone browsers prefer it) | Turn on HTTPS in the Tailscale admin console under DNS, then run `tailscale serve --bg 7840`. Hooty is then at `https://<server-name>.<tailnet>.ts.net`. |
+| Only Tailscale devices, not the rest of your Wi-Fi | Set `HOOTY_HOST` to the server's Tailscale IP (`tailscale ip -4`). If you use `tailscale serve`, set `HOOTY_HOST=127.0.0.1` instead. |
+| Ollama apps on other devices | Point them at `http://<server-name>:7840` (see [Connecting apps](#connecting-apps)). |
+
 ## Connecting apps
 
 Any Ollama client works. Set its Ollama URL to Hooty AI, for example:
@@ -255,7 +318,7 @@ Code uses the Ollama URL from Hooty's settings.
 ## Security
 
 - **The web UI needs a password.** Chat, Code, Manage, and their APIs require signing in. The password is set from the server's terminal with `hooty-ai password` (stored as a salted hash), so nobody on the network can claim it first. Repeated wrong guesses lock an address out for a minute, sessions use HTTP-only, SameSite cookies, and changing the password signs everyone out.
-- **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`.
+- **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`. To reach Hooty away from home, use Tailscale (see [Use it from other devices](#use-it-from-other-devices)) rather than opening a port on your router.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
@@ -288,7 +351,16 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Then run `systemctl --user enable --now hooty-ai`.
+Then turn it on, and let it run even when you're not logged in:
+
+```bash
+systemctl --user enable --now hooty-ai
+sudo loginctl enable-linger $USER     # keep it running after you log out
+journalctl --user -u hooty-ai -f      # logs
+systemctl --user restart hooty-ai     # restart
+```
+
+On WSL this needs systemd, which new Ubuntu installs have on (check `/etc/wsl.conf` for `systemd=true`).
 
 ## Development
 
