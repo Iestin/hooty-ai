@@ -392,9 +392,20 @@ async function runSteps(url, body, outputEl, button) {
   } catch (e) {
     addLine('ERROR: ' + e.message, outputEl);
   } finally {
+    // On success the button becomes "Close"; on failure it re-enables so the user can retry.
+    if (ok) {
+      button.textContent = 'Close';
+      button.dataset.done = 'true';
+    }
     button.disabled = false;
   }
   return ok;
+}
+
+function resetActionButton(button, label) {
+  button.textContent = label;
+  delete button.dataset.done;
+  button.disabled = false;
 }
 
 async function afterProjectAdded(account) {
@@ -406,10 +417,12 @@ document.getElementById('open-create').addEventListener('click', () => {
   document.getElementById('create-name').value = '';
   document.getElementById('create-output').hidden = true;
   document.getElementById('create-account').value = accountSelect.value;
+  resetActionButton(document.getElementById('create-btn'), 'Create');
   openModal('create-modal');
 });
 
-document.getElementById('create-btn').addEventListener('click', async () => {
+document.getElementById('create-btn').addEventListener('click', async e => {
+  if (e.currentTarget.dataset.done) return closeModal('create-modal');
   const account = document.getElementById('create-account').value;
   const ok = await runSteps(`${API}/projects/create`,
     {name: document.getElementById('create-name').value.trim(), account},
@@ -438,12 +451,14 @@ async function loadRepos() {
 document.getElementById('open-clone').addEventListener('click', () => {
   document.getElementById('clone-output').hidden = true;
   cloneAccount.value = accountSelect.value;
+  resetActionButton(document.getElementById('clone-btn'), 'Clone');
   openModal('clone-modal');
   loadRepos();
 });
 cloneAccount.addEventListener('change', loadRepos);
 
-document.getElementById('clone-btn').addEventListener('click', async () => {
+document.getElementById('clone-btn').addEventListener('click', async e => {
+  if (e.currentTarget.dataset.done) return closeModal('clone-modal');
   const repo = document.getElementById('clone-repo');
   if (!repo || !repo.value) return;
   const account = cloneAccount.value;
