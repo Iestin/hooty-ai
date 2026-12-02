@@ -220,6 +220,31 @@ Chat is the former Cove Chat, now part of Hooty (its history is kept in this rep
 mkdir -p data/chats && cp ~/cove-chat/chats/*.json data/chats/
 ```
 
+## Use it from other devices
+
+Hooty listens on your whole network by default, so a phone, tablet, or laptop can open it in a browser and sign in. The server has to be on and awake (on macOS, turn off sleep in System Settings → Energy, or run `sudo pmset -a sleep 0`).
+
+**On the same Wi-Fi:** open `http://<server-ip>:7840`. Find the IP with `ipconfig getifaddr en0` (macOS) or `hostname -I` (Linux).
+
+**From anywhere, with [Tailscale](https://tailscale.com):** Tailscale is a free private network for your own devices. It encrypts traffic between them, so Hooty stays off the public internet and plain `http://` is safe.
+
+1. Install Tailscale on the server and sign in:
+   ```bash
+   brew install --cask tailscale                       # macOS, then open the app and sign in
+   curl -fsSL https://tailscale.com/install.sh | sh    # Linux
+   sudo tailscale up
+   ```
+2. Install the Tailscale app on each phone or laptop and sign in with the same account.
+3. Open `http://<server-name>:7840`. The name is shown in the Tailscale app or by `tailscale status`.
+
+Optional extras:
+
+| Want | Do this |
+|---|---|
+| An `https://` address (some phone browsers prefer it) | Turn on HTTPS in the Tailscale admin console under DNS, then run `tailscale serve --bg 7840`. Hooty is then at `https://<server-name>.<tailnet>.ts.net`. |
+| Only Tailscale devices, not the rest of your Wi-Fi | Set `HOOTY_HOST` to the server's Tailscale IP (`tailscale ip -4`). If you use `tailscale serve`, set `HOOTY_HOST=127.0.0.1` instead. |
+| Ollama apps on other devices | Point them at `http://<server-name>:7840` (see [Connecting apps](#connecting-apps)). |
+
 ## Connecting apps
 
 Any Ollama client works. Set its Ollama URL to Hooty AI, for example:
@@ -255,7 +280,7 @@ Code uses the Ollama URL from Hooty's settings.
 ## Security
 
 - **The web UI needs a password.** Chat, Code, Manage, and their APIs require signing in. The password is set from the server's terminal with `hooty-ai password` (stored as a salted hash), so nobody on the network can claim it first. Repeated wrong guesses lock an address out for a minute, sessions use HTTP-only, SameSite cookies, and changing the password signs everyone out.
-- **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`.
+- **The Ollama-compatible API is open.** Ollama apps can't send credentials, so `/api/chat`, `/api/generate`, `/api/tags`, `/api/show`, and `/api/version` work without signing in. By default Hooty listens on your LAN (`0.0.0.0`); on networks you don't trust, set `HOOTY_HOST=127.0.0.1`. To reach Hooty away from home, use Tailscale (see [Use it from other devices](#use-it-from-other-devices)) rather than opening a port on your router.
 - **File access** is limited to `files.allowed_paths`. Paths are fully resolved first, so `..` and symlinks can't escape. Binary files are skipped.
 - **Python execution is off by default** and isn't a real sandbox: it blocks dangerous imports and limits CPU, file size, and child processes, but determined code can get around that. Only enable it on a machine where that's acceptable.
 - **Sensitive settings can't be changed over the API**, so a request from your network can't widen file access or turn on Python.
