@@ -21,6 +21,7 @@ class FakeOllama:
         self.requests: list[tuple[str, dict]] = []
         self.chat_replies: list[list[dict]] = []
         self.down = False
+        self.version = "0.16.2"
 
     # Scripting helpers
     def reply_text(self, *pieces: str) -> None:
@@ -61,6 +62,8 @@ class FakeOllama:
             return httpx.Response(
                 200, json={"capabilities": model["capabilities"], "model_info": info}
             )
+        if path == "/api/version":
+            return httpx.Response(200, json={"version": self.version})
         if path == "/api/ps":
             return httpx.Response(200, json={"models": []})
         if path == "/api/delete":

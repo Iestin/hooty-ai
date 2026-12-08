@@ -27,6 +27,16 @@
   <!-- Models Tab -->
   <div class="tab-content active" id="tab-models">
 
+    <!-- Ollama version and update -->
+    <div class="panel">
+      <div class="panel-title">Ollama</div>
+      <div class="pull-row">
+        <span id="ollama-version" class="ollama-version">Checking version...</span>
+        <button class="btn btn-accent" id="ollama-update-btn" onclick="updateOllama()" style="display:none">Update Ollama</button>
+      </div>
+      <div class="pull-status" id="ollama-update-status"></div>
+    </div>
+
     <!-- Pull model -->
     <div class="panel">
       <div class="panel-title">Pull Model</div>
