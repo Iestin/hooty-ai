@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from flask import (
@@ -16,7 +17,7 @@ from flask import (
     url_for,
 )
 
-from . import router
+from . import ollama_update, router
 from .auth import init_auth
 from .chat import ChatService, error_response
 from .chat_app import ChatStore, chat_app
@@ -101,6 +102,11 @@ def home():
     return redirect(url_for("chat_app.page"))
 
 
+@api.route("/favicon.ico")
+def favicon():
+    return redirect(url_for("static", filename="favicon.svg"), code=301)
+
+
 @api.route("/help")
 def help_page():
     return render_template("help.html", section="help")
@@ -127,6 +133,33 @@ def health():
             "models_count": len(state.registry.all()),
         }
     )
+
+
+# ── Ollama updates ───────────────────────────────────────────────────
+
+
+@api.route("/api/ollama/update")
+def ollama_update_status():
+    return jsonify(ollama_update.status(hooty().client))
+
+
+@api.route("/api/ollama/update", methods=["POST"])
+def run_ollama_update():
+    client = hooty().client
+    if not ollama_update.status(client)["can_update"]:
+        return error_response("This Ollama install can't be updated from here", 400)
+    try:
+        events = ollama_update.start_update(client)
+        first = next(events)  # starts the update now, so a busy lock is reported as 409
+    except ollama_update.UpdateBusy as e:
+        return error_response(str(e), 409)
+
+    def relay():
+        yield json.dumps(first) + "\n"
+        for event in events:
+            yield json.dumps(event) + "\n"
+
+    return Response(relay(), mimetype="application/x-ndjson")
 
 
 # ── Models ───────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadMemories();
   loadDocuments();
   loadRunning();
+  loadOllamaVersion();
 
   // Refresh running models every 10s
   setInterval(loadRunning, 10000);
@@ -221,6 +222,7 @@ async function pullModel() {
 
   const status = document.getElementById('pull-status');
   status.textContent = 'Pulling ' + name + '...\n';
+  let failed = false;
 
   try {
     const r = await fetch(API + '/api/models/pull', {
@@ -253,12 +255,20 @@ async function pullModel() {
             status.scrollTop = status.scrollHeight;
           }
           if (d.error) {
+            failed = true;
             status.textContent += 'ERROR: ' + d.error + '\n';
+            if (/newer version of Ollama/i.test(d.error)) {
+              status.textContent += '\nClick "Update Ollama" above, then pull again.\n';
+            }
           }
         } catch {}
       }
     }
 
+    if (failed) {
+      toast('Pull failed', 'err');
+      return;
+    }
     status.textContent += 'Done. Syncing...\n';
     await syncModels();
     toast('Model pulled', 'ok');
@@ -267,6 +277,65 @@ async function pullModel() {
     status.textContent += 'Error: ' + e.message + '\n';
     toast('Pull failed', 'err');
   }
+}
+
+// ── Ollama Update ──
+
+async function loadOllamaVersion() {
+  const label = document.getElementById('ollama-version');
+  const btn = document.getElementById('ollama-update-btn');
+  try {
+    const r = await fetch(API + '/api/ollama/update');
+    const d = await r.json();
+    let text = d.version ? 'Ollama ' + d.version : 'Ollama version unknown';
+    if (d.latest && d.latest !== d.version) text += ' (latest: ' + d.latest + ')';
+    else if (d.latest) text += ' (up to date)';
+    if (d.reason) text += '. ' + d.reason;
+    label.textContent = text;
+    btn.style.display = d.can_update ? '' : 'none';
+  } catch {
+    label.textContent = 'Could not check the Ollama version';
+  }
+}
+
+async function updateOllama() {
+  if (!confirm('Update Ollama now? Chats in progress will stop while it restarts.')) return;
+  const btn = document.getElementById('ollama-update-btn');
+  const status = document.getElementById('ollama-update-status');
+  btn.disabled = true;
+  status.textContent = '';
+  let ok = false;
+  try {
+    const r = await fetch(API + '/api/ollama/update', { method: 'POST' });
+    if (!r.ok) {
+      const d = await r.json();
+      throw new Error(d.error || 'Update failed');
+    }
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const d = JSON.parse(line);
+        if (d.status) status.textContent += d.status + '\n';
+        if (d.error) status.textContent += 'ERROR: ' + d.error + '\n';
+        if (d.done) ok = true;
+        status.scrollTop = status.scrollHeight;
+      }
+    }
+  } catch (e) {
+    status.textContent += 'ERROR: ' + e.message + '\n';
+  }
+  btn.disabled = false;
+  toast(ok ? 'Ollama updated' : 'Ollama update failed', ok ? 'ok' : 'err');
+  loadOllamaVersion();
+  loadHealth();
 }
 
 async function syncModels() {

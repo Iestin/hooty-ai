@@ -30,7 +30,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # Paths anyone may use without signing in: the Ollama-compatible API, health, and assets.
 OPEN_PATHS = {"/api/chat", "/api/generate", "/api/tags", "/api/show", "/api/version", "/api/health"}
-OPEN_PREFIXES = ("/static/", "/login")
+OPEN_PREFIXES = ("/static/", "/login", "/favicon.ico")
 
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 60

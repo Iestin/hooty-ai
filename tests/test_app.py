@@ -67,3 +67,12 @@ def test_help_page(client, anonymous):
     assert b"Dry run" in page.data
     assert b'id="code-chat"' in page.data and b'id="reviews"' in page.data
     assert anonymous.get("/help").status_code == 302  # behind the login like other pages
+
+
+def test_favicon_linked_and_served_without_login(app, client):
+    assert b"favicon.svg" in client.get("/manage").data
+    anonymous = app.test_client()
+    assert b"favicon.svg" in anonymous.get("/login").data
+    response = anonymous.get("/favicon.ico")
+    assert response.status_code == 301
+    assert anonymous.get(response.headers["Location"]).status_code == 200

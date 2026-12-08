@@ -286,6 +286,13 @@ label:first-child { margin-top: 0; }
 
 .pull-row input { flex: 1; }
 
+.ollama-version {
+  flex: 1;
+  align-self: center;
+  font-size: 13px;
+  color: var(--text-mid);
+}
+
 .pull-status {
   font-family: var(--mono);
   font-size: 12px;
