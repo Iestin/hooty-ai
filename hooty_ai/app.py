@@ -102,6 +102,11 @@ def home():
     return redirect(url_for("chat_app.page"))
 
 
+@api.route("/favicon.ico")
+def favicon():
+    return redirect(url_for("static", filename="favicon.svg"), code=301)
+
+
 @api.route("/help")
 def help_page():
     return render_template("help.html", section="help")
