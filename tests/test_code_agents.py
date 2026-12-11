@@ -216,3 +216,45 @@ def test_missing_model_lists_installed_ones(tmp_path, capsys):
     with pytest.raises(ConductError):
         run_agents(tmp_path, plan, ollama_transport("", models=("other:1",)), model="m:1")
     assert "other:1" in capsys.readouterr().out
+
+
+def generate_failure_transport(status: int, content: str):
+    """A fake Ollama that has model m:1 but answers /api/generate with this status and body."""
+    healthy = ollama_transport("")
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/generate":
+            return httpx.Response(status, content=content)
+        return healthy.handle_request(request)
+
+    return httpx.MockTransport(handle)
+
+
+def test_senior_model_shows_ollamas_error_message(capsys):
+    body = json.dumps({"error": "model requires 33.4 GiB but only 17.3 GiB are available"})
+    transport = generate_failure_transport(500, body)
+    assert agents.run_senior_model("p", "m:1", "http://ollama.test", transport=transport) is None
+    out = capsys.readouterr().out
+    assert "Ollama 500: model requires 33.4 GiB but only 17.3 GiB are available" in out
+    assert "developer.mozilla.org" not in out
+
+
+def test_senior_model_shows_error_sent_mid_stream(capsys):
+    lines = [{"response": "partial", "done": False}, {"error": "out of memory"}]
+    transport = generate_failure_transport(200, "".join(json.dumps(x) + "\n" for x in lines))
+    assert agents.run_senior_model("p", "m:1", "http://ollama.test", transport=transport) is None
+    assert "Senior model error: out of memory" in capsys.readouterr().out
+
+
+def test_senior_model_error_without_json_body_shows_raw_text(capsys):
+    transport = generate_failure_transport(502, "Bad Gateway")
+    assert agents.run_senior_model("p", "m:1", "http://ollama.test", transport=transport) is None
+    assert "Ollama 502: Bad Gateway" in capsys.readouterr().out
+
+
+def test_agent_shows_ollamas_error_message(tmp_path, capsys):
+    plan = Plan("b", [Subtask(1, "a", ["a.py"], [])])
+    transport = generate_failure_transport(500, json.dumps({"error": "model not loaded"}))
+    results = run_agents(tmp_path, plan, transport)
+    assert [s.status for s in results] == ["failed"]
+    assert "Agent 1 error: Ollama 500: model not loaded" in capsys.readouterr().out

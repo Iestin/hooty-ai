@@ -147,8 +147,27 @@ def _http_timeout(read_seconds: float) -> httpx.Timeout:
     return httpx.Timeout(connect=15.0, read=read_seconds, write=30.0, pool=5.0)
 
 
+class OllamaError(Exception):
+    """An error message Ollama itself sent back, such as running out of memory."""
+
+
+def _ollama_error_text(status_code: int, body: bytes) -> str:
+    """Ollama's own error message from a failed response, or the status code without one."""
+    try:
+        message = json.loads(body).get("error")
+    except (json.JSONDecodeError, AttributeError, UnicodeDecodeError):
+        message = None
+    if not message:
+        message = body.decode(errors="replace").strip()[:500]
+    return f"Ollama {status_code}: {message}" if message else f"Ollama {status_code}"
+
+
 def _collect(lines: Iterable[str], chunks: list[str]) -> bool:
-    """Add each streamed /api/generate line's text to chunks. True once Ollama says done."""
+    """Add each streamed /api/generate line's text to chunks. True once Ollama says done.
+
+    Raises:
+        OllamaError: Ollama reported an error partway through the stream.
+    """
     for raw_line in lines:
         if not raw_line:
             continue
@@ -156,6 +175,8 @@ def _collect(lines: Iterable[str], chunks: list[str]) -> bool:
             data = json.loads(raw_line)
         except json.JSONDecodeError:
             continue
+        if data.get("error"):
+            raise OllamaError(data["error"])
         chunks.append(data.get("response", ""))
         if data.get("done"):
             return True
@@ -175,12 +196,13 @@ def run_senior_model(
                 "POST", f"{ollama_url}/api/generate", json=_generate_body(model, prompt)
             ) as response,
         ):
-            response.raise_for_status()
+            if response.is_error:
+                raise OllamaError(_ollama_error_text(response.status_code, response.read()))
             _collect(response.iter_lines(), chunks)
     except httpx.TimeoutException:
         log(f"  ✗ Senior model timed out after {timeout}s", RED)
         return None
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, OllamaError) as e:
         log(f"  ✗ Senior model error: {e}", RED)
         return None
     output = "".join(chunks).strip()
@@ -225,7 +247,9 @@ async def run_agent(
                 json=_generate_body(model, prompt),
                 timeout=agent_timeout,
             ) as response:
-                response.raise_for_status()
+                if response.is_error:
+                    body = await response.aread()
+                    raise OllamaError(_ollama_error_text(response.status_code, body))
                 async for raw_line in response.aiter_lines():
                     if _collect([raw_line], chunks):
                         break
@@ -234,8 +258,8 @@ async def run_agent(
             log(f"  ✗ Agent {subtask.id} timed out after {agent_timeout}s", RED)
             subtask.status, subtask.output = "failed", ""
             break
-        except httpx.HTTPError as e:
-            log(f"  ✗ Agent {subtask.id} HTTP error: {e}", RED)
+        except (httpx.HTTPError, OllamaError) as e:
+            log(f"  ✗ Agent {subtask.id} error: {e}", RED)
             subtask.status = "failed"
             break
 
